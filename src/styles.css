@@ -473,8 +473,73 @@ select {
 }
 
 .method-card.is-ai {
-  border-color: color-mix(in srgb, var(--wj-teal) 45%, var(--border));
-  background: color-mix(in srgb, var(--teal-soft) 55%, var(--surface));
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+.method-card.is-ai .method-card-head svg {
+  color: #6366f1;
+}
+
+.method-card.is-active,
+.chunk-card.is-active {
+  border: 2px solid var(--wj-teal);
+  background: color-mix(in srgb, var(--teal-soft) 72%, var(--surface));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--wj-teal) 18%, transparent);
+}
+
+.method-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  inline-size: 100%;
+}
+
+.method-active-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: var(--wj-teal);
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.method-ai-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.69rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: color-mix(in srgb, #6366f1 14%, var(--surface));
+  color: #4f46e5;
+  flex-shrink: 0;
+}
+
+.chapters-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.active-method-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--wj-teal) 14%, var(--surface));
+  color: var(--teal);
+  border: 1px solid color-mix(in srgb, var(--wj-teal) 35%, transparent);
 }
 
 .method-card:disabled {
@@ -2172,4 +2237,133 @@ dialog.app-dialog-xl {
 
 .sample-text-link:hover {
   color: var(--teal);
+}
+
+/* Guide / How-It-Works Dialog */
+.guide-hero-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.9rem;
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius-md);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--wj-navy) 8%, var(--surface)) 0%,
+    color-mix(in srgb, var(--wj-teal) 10%, var(--surface)) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--wj-teal) 28%, var(--border));
+}
+
+.guide-hero-icon {
+  inline-size: 42px;
+  block-size: 42px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--wj-navy) 0%, var(--wj-teal) 100%);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.guide-hero-box h2 {
+  margin: 0 0 0.3rem;
+  font-size: 1rem;
+  color: var(--text);
+}
+
+.guide-hero-box p {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.65;
+  color: var(--text-muted);
+}
+
+.guide-section-title {
+  margin: 0 0 0.6rem;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.guide-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.65rem;
+}
+
+.guide-step-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.guide-step-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--teal);
+}
+
+.guide-step-card strong {
+  font-size: 0.88rem;
+  color: var(--text);
+}
+
+.guide-step-card p {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.guide-methods-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.guide-method-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.guide-method-icon {
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 9px;
+  background: var(--teal-soft);
+  color: var(--teal);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.guide-method-icon.is-ai {
+  background: color-mix(in srgb, #6366f1 14%, var(--surface));
+  color: #4f46e5;
+}
+
+.guide-method-row strong {
+  display: block;
+  font-size: 0.86rem;
+  margin-block-end: 0.15rem;
+  color: var(--text);
+}
+
+.guide-method-row p {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-muted);
 }

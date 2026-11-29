@@ -9,6 +9,7 @@ import {
   ExternalLink,
   FileArchive,
   FileText,
+  HelpCircle,
   Languages,
   Layers,
   Loader2,
@@ -77,6 +78,17 @@ import { DirectSendDialog } from './components/DirectSendDialog';
 import { AuthDialog } from './components/AuthDialog';
 import { AdminDialog } from './components/AdminDialog';
 import { AccountDialog } from './components/AccountDialog';
+import { GuideDialog } from './components/GuideDialog';
+
+type ActiveSplitMethod =
+  | 'bookmarks'
+  | 'local-scan'
+  | 'ai-chapters'
+  | 'ai-topics'
+  | 'fixed'
+  | 'saved'
+  | 'auto-doc'
+  | null;
 import {
   deleteCloudBook,
   deleteCloudFolder,
@@ -218,6 +230,8 @@ export function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [activeSplitMethod, setActiveSplitMethod] = useState<ActiveSplitMethod>(null);
   const [userProfile, setUserProfile] = useState<UserProfileRecord | null>(null);
   const [extensionConnected, setExtensionConnected] = useState(false);
 
@@ -474,6 +488,7 @@ export function App() {
       setExportFormat('markdown');
     }
     setChapters(restored);
+    setActiveSplitMethod('saved');
   };
 
   const handleDeleteSavedBook = (id: string) => {
@@ -560,6 +575,7 @@ export function App() {
             citation: parsed.citation,
           });
           setChapters(parsed.chapters);
+          setActiveSplitMethod('auto-doc');
           return;
         }
 
@@ -587,13 +603,16 @@ export function App() {
 
         if (hasBookmarks) {
           setChapters(bookmarkChapters);
+          setActiveSplitMethod('bookmarks');
         } else {
           setChapters(createFixedPageChunks(doc.numPages, pagesPerChunk, lang));
+          setActiveSplitMethod('fixed');
         }
       } catch {
         setErrorMsg(t.invalidPdfError);
         setPdfMeta(null);
         setChapters([]);
+        setActiveSplitMethod(null);
       } finally {
         setIsLoadingPdf(false);
       }
@@ -641,6 +660,7 @@ export function App() {
     if (bookmarksRef.current.length > 0) {
       setErrorMsg(null);
       setChapters(bookmarksRef.current.map((c) => ({ ...c, id: createChapterId() })));
+      setActiveSplitMethod('bookmarks');
     }
   };
 
@@ -648,6 +668,7 @@ export function App() {
     if (!pdfMeta) return;
     setErrorMsg(null);
     setChapters(createFixedPageChunks(pdfMeta.pageCount, pagesPerChunk, lang));
+    setActiveSplitMethod('fixed');
   };
 
   const handleLocalScan = async () => {
@@ -663,6 +684,7 @@ export function App() {
       const detected = await detectChaptersLocally(pdfDocRef.current, lang);
       if (detected.length > 0) {
         setChapters(detected);
+        setActiveSplitMethod('local-scan');
       } else {
         setErrorMsg(
           lang === 'fa'
@@ -742,6 +764,7 @@ export function App() {
 
       setProcessingStage(3);
       setChapters(result.chapters);
+      setActiveSplitMethod(mode);
       setLastUsageReport(result.usage);
       setCumulativeUsage((prev) => {
         const next: CumulativeUsageStats = {
@@ -970,6 +993,27 @@ export function App() {
   const currentStep = !pdfMeta ? 1 : exportDone ? 3 : 2;
   const mapTones = ['tone-navy', 'tone-teal', 'tone-sky'] as const;
 
+  const activeMethodLabel = (() => {
+    switch (activeSplitMethod) {
+      case 'bookmarks':
+        return lang === 'fa' ? 'فهرست داخلی PDF' : 'PDF Bookmarks';
+      case 'local-scan':
+        return lang === 'fa' ? 'اسکن هوشمند محلی (رایگان)' : 'Free Local Scan';
+      case 'ai-chapters':
+        return lang === 'fa' ? 'تشخیص فصل با هوش مصنوعی' : 'AI Chapter Detection';
+      case 'ai-topics':
+        return lang === 'fa' ? 'دسته‌بندی موضوعی با هوش مصنوعی' : 'AI Topic Grouping';
+      case 'fixed':
+        return lang === 'fa' ? `تقسیم صفحه‌ای (هر ${pagesPerChunk} صفحه)` : `Fixed Chunks (${pagesPerChunk} pages)`;
+      case 'saved':
+        return lang === 'fa' ? 'بارگذاری‌شده از کتابخانه' : 'Loaded from Library';
+      case 'auto-doc':
+        return lang === 'fa' ? 'ساختار داخلی فایل' : 'Document Structure';
+      default:
+        return null;
+    }
+  })();
+
   return (
     <>
       <header className="site-header">
@@ -988,6 +1032,15 @@ export function App() {
           </div>
 
           <div className="header-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setGuideOpen(true)}
+            >
+              <HelpCircle size={15} aria-hidden="true" />
+              <span>{lang === 'fa' ? 'راهنما' : 'Guide'}</span>
+            </button>
+
             <button
               type="button"
               className="btn btn-ghost btn-sm"
@@ -1194,6 +1247,7 @@ export function App() {
                       bookmarksRef.current = [];
                       setPdfMeta(null);
                       setChapters([]);
+                      setActiveSplitMethod(null);
                       setExportDone(false);
                       setErrorMsg(null);
                     }}
@@ -1247,13 +1301,22 @@ export function App() {
                 {pdfMeta.hasBookmarks && (
                   <button
                     type="button"
-                    className="method-card"
+                    className={`method-card ${activeSplitMethod === 'bookmarks' ? 'is-active' : ''}`}
+                    aria-pressed={activeSplitMethod === 'bookmarks'}
                     disabled={Boolean(aiStatus)}
                     onClick={handleUseBookmarks}
                   >
-                    <span className="method-card-head">
-                      <Layers size={16} aria-hidden="true" />
-                      <span>{t.modeBookmarks}</span>
+                    <span className="method-card-top">
+                      <span className="method-card-head">
+                        <Layers size={16} aria-hidden="true" />
+                        <span>{t.modeBookmarks}</span>
+                      </span>
+                      {activeSplitMethod === 'bookmarks' && (
+                        <span className="method-active-pill">
+                          <Check size={12} aria-hidden="true" />
+                          <span>{lang === 'fa' ? 'فعال' : 'Active'}</span>
+                        </span>
+                      )}
                     </span>
                     <span className="method-card-desc">{t.modeBookmarksDesc}</span>
                   </button>
@@ -1261,15 +1324,24 @@ export function App() {
 
                 <button
                   type="button"
-                  className="method-card"
+                  className={`method-card ${activeSplitMethod === 'local-scan' ? 'is-active' : ''}`}
+                  aria-pressed={activeSplitMethod === 'local-scan'}
                   disabled={Boolean(aiStatus)}
                   onClick={() => void handleLocalScan()}
                 >
-                  <span className="method-card-head">
-                    <FileText size={16} aria-hidden="true" />
-                    <span>
-                      {lang === 'fa' ? 'اسکن هوشمند محلی (رایگان)' : 'Free Local Chapter Scan'}
+                  <span className="method-card-top">
+                    <span className="method-card-head">
+                      <FileText size={16} aria-hidden="true" />
+                      <span>
+                        {lang === 'fa' ? 'اسکن هوشمند محلی (رایگان)' : 'Free Local Chapter Scan'}
+                      </span>
                     </span>
+                    {activeSplitMethod === 'local-scan' && (
+                      <span className="method-active-pill">
+                        <Check size={12} aria-hidden="true" />
+                        <span>{lang === 'fa' ? 'فعال' : 'Active'}</span>
+                      </span>
+                    )}
                   </span>
                   <span className="method-card-desc">
                     {lang === 'fa'
@@ -1280,39 +1352,69 @@ export function App() {
 
                 <button
                   type="button"
-                  className="method-card is-ai"
+                  className={`method-card is-ai ${activeSplitMethod === 'ai-chapters' ? 'is-active' : ''}`}
+                  aria-pressed={activeSplitMethod === 'ai-chapters'}
                   disabled={Boolean(aiStatus)}
                   onClick={() => void handleAiDetect('ai-chapters')}
                 >
-                  <span className="method-card-head">
-                    {aiStatus ? (
-                      <Loader2 size={16} className="spin" aria-hidden="true" />
+                  <span className="method-card-top">
+                    <span className="method-card-head">
+                      {aiStatus ? (
+                        <Loader2 size={16} className="spin" aria-hidden="true" />
+                      ) : (
+                        <Sparkles size={16} aria-hidden="true" />
+                      )}
+                      <span>{t.modeAiChapters}</span>
+                    </span>
+                    {activeSplitMethod === 'ai-chapters' ? (
+                      <span className="method-active-pill">
+                        <Check size={12} aria-hidden="true" />
+                        <span>{lang === 'fa' ? 'فعال' : 'Active'}</span>
+                      </span>
                     ) : (
-                      <Sparkles size={16} aria-hidden="true" />
+                      <span className="method-ai-tag">AI</span>
                     )}
-                    <span>{t.modeAiChapters}</span>
                   </span>
                   <span className="method-card-desc">{t.modeAiChaptersDesc}</span>
                 </button>
 
                 <button
                   type="button"
-                  className="method-card is-ai"
+                  className={`method-card is-ai ${activeSplitMethod === 'ai-topics' ? 'is-active' : ''}`}
+                  aria-pressed={activeSplitMethod === 'ai-topics'}
                   disabled={Boolean(aiStatus)}
                   onClick={() => void handleAiDetect('ai-topics')}
                 >
-                  <span className="method-card-head">
-                    <Sparkles size={16} aria-hidden="true" />
-                    <span>{t.modeAiTopics}</span>
+                  <span className="method-card-top">
+                    <span className="method-card-head">
+                      <Sparkles size={16} aria-hidden="true" />
+                      <span>{t.modeAiTopics}</span>
+                    </span>
+                    {activeSplitMethod === 'ai-topics' ? (
+                      <span className="method-active-pill">
+                        <Check size={12} aria-hidden="true" />
+                        <span>{lang === 'fa' ? 'فعال' : 'Active'}</span>
+                      </span>
+                    ) : (
+                      <span className="method-ai-tag">AI</span>
+                    )}
                   </span>
                   <span className="method-card-desc">{t.modeAiTopicsDesc}</span>
                 </button>
 
-                <div className="chunk-card">
+                <div className={`chunk-card ${activeSplitMethod === 'fixed' ? 'is-active' : ''}`}>
                   <div>
-                    <div className="method-card-head">
-                      <Scissors size={16} aria-hidden="true" />
-                      <span>{t.modeFixedPages}</span>
+                    <div className="method-card-top">
+                      <div className="method-card-head">
+                        <Scissors size={16} aria-hidden="true" />
+                        <span>{t.modeFixedPages}</span>
+                      </div>
+                      {activeSplitMethod === 'fixed' && (
+                        <span className="method-active-pill">
+                          <Check size={12} aria-hidden="true" />
+                          <span>{lang === 'fa' ? 'فعال' : 'Active'}</span>
+                        </span>
+                      )}
                     </div>
                     <div className="method-card-desc">{t.modeFixedPagesDesc}</div>
                   </div>
@@ -1406,7 +1508,19 @@ export function App() {
             <section className="card">
               <div className="chapters-header">
                 <div>
-                  <h2 id="chapters-table-heading">{t.chaptersHeading}</h2>
+                  <div className="chapters-title-row">
+                    <h2 id="chapters-table-heading">{t.chaptersHeading}</h2>
+                    {activeMethodLabel && (
+                      <span className="active-method-badge">
+                        <CheckCircle2 size={13} aria-hidden="true" />
+                        <span>
+                          {lang === 'fa'
+                            ? `روش فعلی: ${activeMethodLabel}`
+                            : `Method: ${activeMethodLabel}`}
+                        </span>
+                      </span>
+                    )}
+                  </div>
                   <p className="chapters-summary">{t.chaptersSummary(selectedCount, chapters.length)}</p>
                 </div>
 
@@ -1764,6 +1878,12 @@ export function App() {
       <PromptsDialog
         open={promptsOpen}
         onClose={() => setPromptsOpen(false)}
+        lang={lang}
+      />
+
+      <GuideDialog
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
         lang={lang}
       />
 
