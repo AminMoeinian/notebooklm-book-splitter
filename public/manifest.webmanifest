@@ -1,0 +1,10 @@
+{
+  "name": "NotebookLM Book Splitter — دستیار آموزشی تقسیم کتاب",
+  "short_name": "Book Splitter",
+  "description": "Split large PDF books by chapter or topic for deep, paced studying in Google NotebookLM.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f4f8fa",
+  "theme_color": "#003B5C",
+  "icons": []
+}

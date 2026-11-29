@@ -99,7 +99,13 @@ export function App() {
   const [model, setModel] = useState<GeminiModel>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_MODEL);
-      if (saved === 'gemini-2.5-pro' || saved === 'gemini-2.0-flash') return saved;
+      if (
+        saved === 'gemini-2.5-pro' ||
+        saved === 'gemini-2.5-flash-lite' ||
+        saved === 'gemini-2.0-flash'
+      ) {
+        return saved;
+      }
     } catch {
       // Ignore
     }
@@ -114,6 +120,7 @@ export function App() {
   const [pdfMeta, setPdfMeta] = useState<PdfMeta | null>(null);
   const [chapters, setChapters] = useState<ChapterItem[]>([]);
   const [pagesPerChunk, setPagesPerChunk] = useState(25);
+  const [pageOffset, setPageOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [isLoadingPdf, setIsLoadingPdf] = useState(false);
   const [aiStatus, setAiStatus] = useState<string | null>(null);
@@ -373,6 +380,35 @@ export function App() {
 
   const handleDeleteChapter = (id: string) => {
     setChapters((prev) => prev.filter((ch) => ch.id !== id));
+  };
+
+  const handleMergeNext = (id: string) => {
+    setChapters((prev) => {
+      const idx = prev.findIndex((c) => c.id === id);
+      if (idx === -1 || idx >= prev.length - 1) return prev;
+      const current = prev[idx];
+      const nextItem = prev[idx + 1];
+      const merged: ChapterItem = {
+        ...current,
+        title: `${current.title} + ${nextItem.title}`,
+        startPage: Math.min(current.startPage, nextItem.startPage),
+        endPage: Math.max(current.endPage, nextItem.endPage),
+        selected: current.selected || nextItem.selected,
+      };
+      return [...prev.slice(0, idx), merged, ...prev.slice(idx + 2)];
+    });
+  };
+
+  const handleApplyPageOffset = () => {
+    if (!pdfMeta || pageOffset === 0) return;
+    setChapters((prev) =>
+      prev.map((ch) => {
+        const nextStart = Math.max(1, Math.min(pdfMeta.pageCount, ch.startPage + pageOffset));
+        const nextEnd = Math.max(nextStart, Math.min(pdfMeta.pageCount, ch.endPage + pageOffset));
+        return { ...ch, startPage: nextStart, endPage: nextEnd };
+      })
+    );
+    setPageOffset(0);
   };
 
   const handleDownloadSingle = async (chapter: ChapterItem, indexNumber: number) => {
@@ -711,6 +747,33 @@ export function App() {
                     <Plus size={14} aria-hidden="true" />
                     <span>{t.addChapterBtn}</span>
                   </button>
+
+                  <div
+                    className="offset-inline"
+                    title={
+                      lang === 'fa'
+                        ? 'جابه‌جایی شماره صفحه همه فصل‌ها (وقتی شماره صفحه چاپی با PDF فرق دارد)'
+                        : 'Shift all chapter page numbers (useful when printed page 1 differs from PDF page 1)'
+                    }
+                  >
+                    <label htmlFor="page-offset-input">
+                      {lang === 'fa' ? 'اختلاف صفحه:' : 'Offset:'}
+                    </label>
+                    <input
+                      id="page-offset-input"
+                      type="number"
+                      value={pageOffset}
+                      onChange={(e) => setPageOffset(Number(e.target.value) || 0)}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={pageOffset === 0}
+                      onClick={handleApplyPageOffset}
+                    >
+                      {t.applySplitBtn}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -756,6 +819,7 @@ export function App() {
                 lang={lang}
                 onUpdate={handleUpdateChapter}
                 onSplitHalf={handleSplitHalf}
+                onMergeNext={handleMergeNext}
                 onDownloadSingle={handleDownloadSingle}
                 onDelete={handleDeleteChapter}
               />
@@ -846,6 +910,37 @@ export function App() {
             </div>
           </div>
         )}
+
+        {/* Educational Assistant Prompt Library Highlight */}
+        <section className="card assistant-card">
+          <div className="assistant-card-content">
+            <div className="assistant-badge">
+              <BookOpenCheck size={20} aria-hidden="true" />
+            </div>
+            <div>
+              <h2 style={{ margin: 0, fontSize: '1.08rem' }}>
+                {lang === 'fa'
+                  ? 'دستیار آموزشی NotebookLM: ۲۱ پرامپت آماده برای اساتید و دانشجویان'
+                  : 'NotebookLM Academic Assistant: 21 Ready-to-Use Prompts'}
+              </h2>
+              <p className="field-help" style={{ marginBlockStart: '0.25rem' }}>
+                {lang === 'fa'
+                  ? 'شامل ۶ پرامپت حرفه‌ای ساخت اسلاید، مطالعه تدریجی و آزاد، تحلیل نقادانه، طراحی بانک سوال امتحانی و پادکست آموزشی (کاملاً دوزبانه).'
+                  : 'Includes 6 Slide Deck prompts, gradual & free-study tutors, critical analysis, university exam banks, and educational podcasts (fully bilingual).'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-teal"
+            onClick={() => setPromptsOpen(true)}
+          >
+            <BookOpenCheck size={16} aria-hidden="true" />
+            <span>
+              {lang === 'fa' ? 'باز کردن کتابخانه پرامپت‌ها' : 'Open Prompt Library'}
+            </span>
+          </button>
+        </section>
 
         {/* Quick NotebookLM Guide */}
         <section className="card">

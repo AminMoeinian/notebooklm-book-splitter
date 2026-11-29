@@ -2,6 +2,7 @@ import { PDFDocument } from 'pdf-lib';
 import JSZip from 'jszip';
 import type { ChapterItem, ExportProgress, Language } from '../types';
 import { translations } from '../i18n';
+import { promptTemplates } from '../data/prompts';
 
 function sanitizeFileName(name: string): string {
   return name
@@ -90,28 +91,26 @@ export async function exportChaptersAsZip(params: {
     await new Promise((r) => setTimeout(r, 0));
   }
 
-  // Include a handy guide & NotebookLM gradual-study prompts text file
+  // Include a complete guide & all 21 NotebookLM academic prompts in the ZIP
   const t = translations[lang];
+  const promptLines = promptTemplates.flatMap((p) => [
+    `### ${p.title[lang]}`,
+    p.text[lang],
+    '',
+  ]);
+
   const guideContent = [
     t.howToUseTitle,
-    '='.repeat(50),
+    '='.repeat(55),
     `1. ${t.howToStep1}`,
     `2. ${t.howToStep2}`,
     `3. ${t.howToStep3}`,
     `4. ${t.howToStep4}`,
     '',
     t.promptsTitle,
-    '='.repeat(50),
+    '='.repeat(55),
     '',
-    t.promptTutorTitle,
-    t.promptTutorText,
-    '',
-    t.promptSlidesTitle,
-    t.promptSlidesText,
-    '',
-    t.promptAudioTitle,
-    t.promptAudioText,
-    '',
+    ...promptLines,
   ].join('\n');
 
   folder.file('00_NotebookLM_Study_Prompts.txt', guideContent);

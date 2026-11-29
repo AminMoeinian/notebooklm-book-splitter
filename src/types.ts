@@ -20,7 +20,11 @@ export interface PdfMeta {
   hasBookmarks: boolean;
 }
 
-export type GeminiModel = 'gemini-2.5-flash' | 'gemini-2.5-pro' | 'gemini-2.0-flash';
+export type GeminiModel =
+  | 'gemini-2.5-flash'
+  | 'gemini-2.5-pro'
+  | 'gemini-2.5-flash-lite'
+  | 'gemini-2.0-flash';
 
 export interface ExportProgress {
   current: number;

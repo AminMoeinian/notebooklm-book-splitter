@@ -1,4 +1,4 @@
-import { AlertTriangle, Download, Scissors, Trash2 } from 'lucide-react';
+import { AlertTriangle, Download, Merge, Scissors, Trash2 } from 'lucide-react';
 import type { ChapterItem, Language } from '../types';
 import { translations } from '../i18n';
 
@@ -8,6 +8,7 @@ interface ChapterTableProps {
   lang: Language;
   onUpdate: (id: string, patch: Partial<ChapterItem>) => void;
   onSplitHalf: (id: string) => void;
+  onMergeNext: (id: string) => void;
   onDownloadSingle: (chapter: ChapterItem, indexNumber: number) => void;
   onDelete: (id: string) => void;
 }
@@ -18,6 +19,7 @@ export function ChapterTable({
   lang,
   onUpdate,
   onSplitHalf,
+  onMergeNext,
   onDownloadSingle,
   onDelete,
 }: ChapterTableProps) {
@@ -143,6 +145,16 @@ export function ChapterTable({
                       onClick={() => onSplitHalf(ch.id)}
                     >
                       <Scissors size={15} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title={lang === 'fa' ? 'ادغام با فصل بعدی' : 'Merge with next section'}
+                      aria-label={lang === 'fa' ? 'ادغام با فصل بعدی' : 'Merge with next section'}
+                      disabled={idx === chapters.length - 1}
+                      onClick={() => onMergeNext(ch.id)}
+                    >
+                      <Merge size={15} aria-hidden="true" />
                     </button>
                     <button
                       type="button"

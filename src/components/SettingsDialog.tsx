@@ -1,7 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, KeyRound, Monitor, Moon, Sun, X } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Monitor,
+  Moon,
+  ShieldCheck,
+  Sun,
+  Wifi,
+  X,
+} from 'lucide-react';
 import type { GeminiModel, Language, ThemePreference } from '../types';
 import { translations } from '../i18n';
+import { testGeminiConnection } from '../lib/geminiService';
 
 interface SettingsDialogProps {
   open: boolean;
@@ -26,6 +41,9 @@ export function SettingsDialog({
   const [draftKey, setDraftKey] = useState(apiKey);
   const [draftModel, setDraftModel] = useState<GeminiModel>(model);
   const [draftTheme, setDraftTheme] = useState<ThemePreference>(theme);
+  const [showKey, setShowKey] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; error?: string } | null>(null);
   const t = translations[lang];
 
   useEffect(() => {
@@ -33,6 +51,8 @@ export function SettingsDialog({
       setDraftKey(apiKey);
       setDraftModel(model);
       setDraftTheme(theme);
+      setTestResult(null);
+      setShowKey(false);
     }
   }, [open, apiKey, model, theme]);
 
@@ -85,6 +105,15 @@ export function SettingsDialog({
     };
   }, [onClose]);
 
+  const handleTestKey = async () => {
+    if (!draftKey.trim()) return;
+    setTesting(true);
+    setTestResult(null);
+    const res = await testGeminiConnection(draftKey, draftModel);
+    setTestResult(res);
+    setTesting(false);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSave({
@@ -95,10 +124,41 @@ export function SettingsDialog({
     dialogRef.current?.close();
   };
 
+  const modelOptions: Array<{ value: GeminiModel; label: Record<Language, string> }> = [
+    {
+      value: 'gemini-2.5-flash',
+      label: {
+        fa: 'Gemini 2.5 Flash — پیشنهادی (سریع، دقیق، سهمیه رایگان عالی)',
+        en: 'Gemini 2.5 Flash — Recommended (Fast, accurate, generous free tier)',
+      },
+    },
+    {
+      value: 'gemini-2.5-pro',
+      label: {
+        fa: 'Gemini 2.5 Pro — حرفه‌ای (بالاترین دقت برای کتاب‌های سنگین و اسکن‌شده فارسی)',
+        en: 'Gemini 2.5 Pro — Pro Reasoning (Best for complex textbooks & scanned TOCs)',
+      },
+    },
+    {
+      value: 'gemini-2.5-flash-lite',
+      label: {
+        fa: 'Gemini 2.5 Flash-Lite — فوق‌سریع و سبک (مناسب کتاب‌های خیلی حجیم)',
+        en: 'Gemini 2.5 Flash-Lite — Ultra-fast & lightweight (High quota efficiency)',
+      },
+    },
+    {
+      value: 'gemini-2.0-flash',
+      label: {
+        fa: 'Gemini 2.0 Flash — نسخه پایدار کلاسیک (پشتیبان)',
+        en: 'Gemini 2.0 Flash — Classic stable fallback',
+      },
+    },
+  ];
+
   return (
     <dialog
       ref={dialogRef}
-      className="app-dialog"
+      className="app-dialog app-dialog-wide"
       aria-labelledby="settings-dialog-title"
       {...({ closedby: 'any' } as Record<string, string>)}
     >
@@ -122,31 +182,103 @@ export function SettingsDialog({
           <label htmlFor="gemini-api-key" className="field-label">
             {t.geminiKeyLabel}
           </label>
-          <input
-            id="gemini-api-key"
-            type="password"
-            dir="ltr"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={t.geminiKeyPlaceholder}
-            value={draftKey}
-            onChange={(e) => setDraftKey(e.target.value)}
-            className="text-input"
-            autoFocus
-          />
-          <p className="field-help">{t.geminiKeyHelp}</p>
+          <div className="input-with-actions">
+            <input
+              id="gemini-api-key"
+              type={showKey ? 'text' : 'password'}
+              dir="ltr"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={t.geminiKeyPlaceholder}
+              value={draftKey}
+              onChange={(e) => {
+                setDraftKey(e.target.value);
+                setTestResult(null);
+              }}
+              className="text-input"
+              autoFocus
+            />
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              aria-label={showKey ? 'Hide key' : 'Show key'}
+              onClick={() => setShowKey((s) => !s)}
+            >
+              {showKey ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={!draftKey.trim() || testing}
+              onClick={() => void handleTestKey()}
+            >
+              {testing ? (
+                <Loader2 size={14} className="spin" aria-hidden="true" />
+              ) : (
+                <Wifi size={14} aria-hidden="true" />
+              )}
+              <span>{lang === 'fa' ? 'تست اتصال' : 'Test Key'}</span>
+            </button>
+          </div>
 
+          {testResult && (
+            <div className={`banner ${testResult.ok ? 'banner-success' : 'banner-error'}`}>
+              <div className="banner-content">
+                {testResult.ok ? (
+                  <CheckCircle2 size={16} aria-hidden="true" />
+                ) : (
+                  <AlertCircle size={16} aria-hidden="true" />
+                )}
+                <span>
+                  {testResult.ok
+                    ? lang === 'fa'
+                      ? 'عالی! کلید API معتبر است و اتصال به Gemini برقرار شد.'
+                      : 'Success! Your Gemini API key is valid and connected.'
+                    : `${lang === 'fa' ? 'خطا در اتصال: ' : 'Connection failed: '}${testResult.error}`}
+                </span>
+              </div>
+            </div>
+          )}
+
+          <p className="field-help">
+            <ShieldCheck size={14} style={{ verticalAlign: 'middle', marginInlineEnd: 4 }} aria-hidden="true" />
+            {t.geminiKeyHelp}
+          </p>
+
+          {/* Detailed Step-by-Step Guide to get a Free Gemini API Key */}
           <div className="info-box">
-            <ul className="steps-list">
-              <li>{t.geminiKeyStep1}</li>
-              <li>{t.geminiKeyStep2}</li>
-              <li>{t.geminiKeyStep3}</li>
-            </ul>
+            <strong className="info-box-title">
+              {lang === 'fa'
+                ? 'راهنمای قدم‌به‌قدم دریافت کلید رایگان Gemini (در کمتر از ۱ دقیقه):'
+                : 'Step-by-Step Guide to Get a Free Gemini API Key (Under 1 Minute):'}
+            </strong>
+            <ol className="steps-list-numbered">
+              <li>
+                {lang === 'fa'
+                  ? 'روی دکمه زیر کلیک کنید تا صفحه Google AI Studio باز شود و با حساب جیمیل (Gmail) خود وارد شوید.'
+                  : 'Click the button below to open Google AI Studio and sign in with your Google/Gmail account.'}
+              </li>
+              <li>
+                {lang === 'fa'
+                  ? 'روی دکمه آبی «Create API key» کلیک کنید (اگر پروژه‌ای نداشتید گزینه «Create API key in new project» را بزنید).'
+                  : 'Click "Create API key" (if prompted, choose "Create API key in new project").'}
+              </li>
+              <li>
+                {lang === 'fa'
+                  ? 'کد ساخته‌شده (که با AIza شروع می‌شود) را کپی کرده، در کادر بالا بچسبانید و دکمه «تست اتصال» را بزنید.'
+                  : 'Copy the generated key (starts with AIza...), paste it in the field above, and click "Test Key".'}
+              </li>
+              <li>
+                {lang === 'fa'
+                  ? 'نیاز به کارت بانکی ندارد! سهمیه رایگان گوگل برای تقسیم ده‌ها کتاب در ماه کاملاً کافی است. (نکته: در صورت مشاهده محدودیت منطقه‌ای در ایران، با VPN یا DNS مناسب باز کنید.)'
+                  : 'No credit card required! Google’s free tier easily covers dozens of books per month.'}
+              </li>
+            </ol>
             <a
               href="https://aistudio.google.com/apikey"
               target="_blank"
               rel="noopener noreferrer"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-teal btn-sm"
             >
               <span>{t.openAiStudioBtn}</span>
               <ExternalLink size={14} aria-hidden="true" />
@@ -160,14 +292,18 @@ export function SettingsDialog({
           </label>
           <select
             id="gemini-model"
-            dir="ltr"
             value={draftModel}
-            onChange={(e) => setDraftModel(e.target.value as GeminiModel)}
+            onChange={(e) => {
+              setDraftModel(e.target.value as GeminiModel);
+              setTestResult(null);
+            }}
             className="text-input"
           >
-            <option value="gemini-2.5-flash">gemini-2.5-flash (Recommended • Fast & Free Tier)</option>
-            <option value="gemini-2.5-pro">gemini-2.5-pro (Highest Accuracy)</option>
-            <option value="gemini-2.0-flash">gemini-2.0-flash (Fallback)</option>
+            {modelOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label[lang]}
+              </option>
+            ))}
           </select>
         </div>
 

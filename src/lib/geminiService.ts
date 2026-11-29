@@ -3,6 +3,43 @@ import { createChapterId, type GeminiBookContext } from './pdfAnalyzer';
 
 export type GeminiSplitMode = 'ai-chapters' | 'ai-topics';
 
+export async function testGeminiConnection(
+  apiKey: string,
+  model: GeminiModel
+): Promise<{ ok: boolean; error?: string }> {
+  const trimmedKey = apiKey.trim();
+  if (!trimmedKey) return { ok: false, error: 'Empty API key' };
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }],
+        generationConfig: { maxOutputTokens: 8 },
+      }),
+    });
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => '');
+      let message = `HTTP ${response.status}`;
+      try {
+        const parsed = JSON.parse(errBody);
+        if (parsed?.error?.message) message = parsed.error.message;
+      } catch {
+        if (errBody) message = errBody.slice(0, 160);
+      }
+      return { ok: false, error: message };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 interface GeminiRawChapter {
   title: string;
   startPage: number;
