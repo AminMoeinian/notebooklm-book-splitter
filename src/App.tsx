@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Activity,
   AlertTriangle,
   BookMarked,
   BookOpen,
   BookOpenCheck,
   Check,
   CheckCircle2,
-  Cloud,
   ExternalLink,
   FileArchive,
   FileText,
@@ -15,7 +13,6 @@ import {
   Layers,
   Loader2,
   LogIn,
-  LogOut,
   PlayCircle,
   Plus,
   Quote,
@@ -79,10 +76,13 @@ import { CitationDialog } from './components/CitationDialog';
 import { DirectSendDialog } from './components/DirectSendDialog';
 import { AuthDialog } from './components/AuthDialog';
 import { AdminDialog } from './components/AdminDialog';
+import { AccountDialog } from './components/AccountDialog';
 import {
   deleteCloudBook,
   deleteCloudFolder,
+  loadCloudAiSettings,
   loadCloudLibrary,
+  saveCloudAiSettings,
   saveCloudBook,
   saveCloudFolder,
   signOutUser,
@@ -217,6 +217,7 @@ export function App() {
   const [directSendOpen, setDirectSendOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfileRecord | null>(null);
   const [extensionConnected, setExtensionConnected] = useState(false);
 
@@ -303,12 +304,33 @@ export function App() {
         try {
           const profile = await syncUserProfileOnLogin(user);
           setUserProfile(profile);
-          const cloud = await loadCloudLibrary(user.uid);
+          const [cloud, cloudAi] = await Promise.all([
+            loadCloudLibrary(user.uid),
+            loadCloudAiSettings(user.uid),
+          ]);
           if (cloud.folders.length > 0) {
             setFolders(cloud.folders);
           }
           if (cloud.books.length > 0) {
             setSavedBooks(cloud.books);
+          }
+          if (cloudAi) {
+            setPrimaryProvider(cloudAi.primaryProvider);
+            setProviderConfigs((prev) => {
+              const merged = { ...prev };
+              for (const p of ALL_PROVIDERS) {
+                if (cloudAi.configs[p]) {
+                  merged[p] = { ...merged[p], ...cloudAi.configs[p] };
+                }
+              }
+              try {
+                localStorage.setItem(STORAGE_PROVIDER, cloudAi.primaryProvider);
+                localStorage.setItem(STORAGE_CONFIGS, JSON.stringify(merged));
+              } catch {
+                // Ignore
+              }
+              return merged;
+            });
           }
         } catch {
           // Ignore transient offline sync errors; local mode keeps working seamlessly
@@ -430,7 +452,28 @@ export function App() {
   };
 
   const handleApplySavedChapters = (entry: SavedBookEntry) => {
-    setChapters(entry.chapters.map((c) => ({ ...c, id: createChapterId() })));
+    const restored = entry.chapters.map((c) => ({ ...c, id: createChapterId() }));
+    if (!pdfMeta && restored.some((c) => Boolean(c.markdownContent))) {
+      pdfBytesRef.current = null;
+      pdfDocRef.current = null;
+      bookmarksRef.current = [];
+      setPdfMeta({
+        fileName: entry.fileName,
+        fileSize: 0,
+        pageCount: entry.pageCount,
+        format: 'epub',
+        unitLabel: 'section',
+        hasBookmarks: false,
+        citation: {
+          title: entry.fileName.replace(/\.[^.]+$/, ''),
+          author: '',
+          year: '',
+          publisher: '',
+        },
+      });
+      setExportFormat('markdown');
+    }
+    setChapters(restored);
   };
 
   const handleDeleteSavedBook = (id: string) => {
@@ -471,8 +514,11 @@ export function App() {
       } catch {
         // Ignore
       }
+      if (userProfile) {
+        void saveCloudAiSettings(userProfile.uid, next.primaryProvider, next.configs);
+      }
     },
-    []
+    [userProfile]
   );
 
   const handleFile = useCallback(
@@ -944,72 +990,53 @@ export function App() {
           <div className="header-actions">
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-ghost btn-sm"
               onClick={() => setLibraryOpen(true)}
             >
               <BookMarked size={15} aria-hidden="true" />
               <span>
-                {lang === 'fa' ? 'کتابخانه من' : 'Library'}
+                {lang === 'fa' ? 'کتابخانه' : 'Library'}
                 {savedBooks.length > 0 ? ` (${savedBooks.length})` : ''}
               </span>
             </button>
 
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-ghost btn-sm"
               onClick={() => setPromptsOpen(true)}
             >
               <BookOpenCheck size={15} aria-hidden="true" />
-              <span>{t.promptsBtn}</span>
+              <span>{lang === 'fa' ? 'پرامپت‌ها' : 'Prompts'}</span>
             </button>
-
-            {cumulativeUsage.totalRequests > 0 && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setUsageOpen(true)}
-              >
-                <Activity size={15} aria-hidden="true" />
-                <span>{lang === 'fa' ? 'گزارش مصرف' : 'Usage'}</span>
-              </button>
-            )}
 
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-ghost btn-sm"
               onClick={() => setSettingsOpen(true)}
             >
               <Settings size={15} aria-hidden="true" />
-              <span>{t.settingsBtn}</span>
+              <span>{lang === 'fa' ? 'تنظیمات AI' : 'AI Settings'}</span>
             </button>
 
             {userProfile ? (
-              <>
+              <button
+                type="button"
+                className="user-avatar-pill"
+                aria-label={lang === 'fa' ? 'حساب کاربری' : 'Account'}
+                onClick={() => setAccountOpen(true)}
+              >
+                <span className="user-avatar-circle" aria-hidden="true">
+                  {(userProfile.displayName || userProfile.email || 'U').slice(0, 1).toUpperCase()}
+                </span>
+                <span className="user-avatar-name">{userProfile.displayName.split(' ')[0]}</span>
                 {userProfile.role === 'admin' && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => setAdminOpen(true)}
-                  >
-                    <Shield size={14} aria-hidden="true" />
-                    <span>{lang === 'fa' ? 'پنل مدیریت' : 'Admin'}</span>
-                  </button>
+                  <Shield size={13} style={{ color: 'var(--wj-teal)' }} aria-hidden="true" />
                 )}
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  title={userProfile.email}
-                  onClick={() => void signOutUser()}
-                >
-                  <Cloud size={14} style={{ color: 'var(--success)' }} aria-hidden="true" />
-                  <span>{userProfile.displayName.split(' ')[0]}</span>
-                  <LogOut size={13} aria-hidden="true" />
-                </button>
-              </>
+              </button>
             ) : (
               <button
                 type="button"
-                className="btn btn-teal btn-sm"
+                className="btn btn-primary btn-sm"
                 onClick={() => setAuthOpen(true)}
               >
                 <LogIn size={14} aria-hidden="true" />
@@ -1023,7 +1050,7 @@ export function App() {
               aria-label={lang === 'fa' ? 'Switch language to English' : 'تغییر زبان به فارسی'}
               onClick={() => setLang((prev) => (prev === 'fa' ? 'en' : 'fa'))}
             >
-              <Languages size={15} aria-hidden="true" />
+              <Languages size={14} aria-hidden="true" />
               <span className={`lang-code ${lang === 'fa' ? 'is-active' : ''}`}>فا</span>
               <span className="lang-sep">/</span>
               <span className={`lang-code ${lang === 'en' ? 'is-active' : ''}`}>EN</span>
@@ -1098,20 +1125,20 @@ export function App() {
               <p>{t.dropzoneSubtitle}</p>
 
               {!isLoadingPdf && (
-                <div className="dropzone-actions">
+                <div className="dropzone-actions" style={{ flexDirection: 'column', gap: '0.55rem' }}>
                   <button
                     type="button"
-                    className="btn btn-teal"
+                    className="btn btn-teal btn-lg"
                     onClick={() => fileInputRef.current?.click()}
                   >
                     {t.dropzoneButton}
                   </button>
                   <button
                     type="button"
-                    className="btn btn-secondary"
+                    className="sample-text-link"
                     onClick={(e) => void handleTrySampleBook(e)}
                   >
-                    <PlayCircle size={16} aria-hidden="true" />
+                    <PlayCircle size={13} aria-hidden="true" />
                     <span>{t.trySampleBtn}</span>
                   </button>
                 </div>
@@ -1786,6 +1813,20 @@ export function App() {
         onClose={() => setAuthOpen(false)}
         lang={lang}
       />
+
+      {userProfile && (
+        <AccountDialog
+          open={accountOpen}
+          onClose={() => setAccountOpen(false)}
+          lang={lang}
+          profile={userProfile}
+          hasUsageStats={cumulativeUsage.totalRequests > 0}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenUsage={() => setUsageOpen(true)}
+          onOpenAdmin={() => setAdminOpen(true)}
+          onConfirmSignOut={() => void signOutUser()}
+        />
+      )}
 
       {userProfile?.role === 'admin' && (
         <AdminDialog

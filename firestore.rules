@@ -34,6 +34,13 @@ rules_version = '2';
 //   - chapters: list (required, size <= 200)
 //   - savedAt: int (required, >= 0)
 //
+// Subcollection: users/{userId}/private
+// Document ID: ai_settings (strictly owner-only; even admins have no access)
+// Fields:
+//   - primaryProvider: string (required, 1..30 chars)
+//   - configs: map (required, size <= 20; stores per-provider apiKey/model/baseUrl)
+//   - updatedAt: int (>= 0) or timestamp (required)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -155,6 +162,19 @@ service cloud.firestore {
         data.savedAt >= 0;
     }
 
+    function isValidAiSettings(data) {
+      let allowedFields = ['primaryProvider', 'configs', 'updatedAt'];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(allowedFields) &&
+        data.primaryProvider is string &&
+        data.primaryProvider.size() >= 1 &&
+        data.primaryProvider.size() <= 30 &&
+        data.configs is map &&
+        data.configs.size() <= 20 &&
+        ((data.updatedAt is int && data.updatedAt >= 0) ||
+          data.updatedAt is timestamp);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -191,6 +211,19 @@ service cloud.firestore {
         allow update: if isOwner(userId) &&
           isValidBook(request.resource.data);
         allow delete: if isOwner(userId);
+      }
+
+      // Strictly owner-only private subcollection (e.g., AI provider API keys).
+      // Even admins MUST NOT be able to read or write another user's private docs.
+      match /private/{docId} {
+        allow read: if isOwner(userId) && docId == 'ai_settings';
+        allow create: if isOwner(userId) &&
+          docId == 'ai_settings' &&
+          isValidAiSettings(request.resource.data);
+        allow update: if isOwner(userId) &&
+          docId == 'ai_settings' &&
+          isValidAiSettings(request.resource.data);
+        allow delete: if isOwner(userId) && docId == 'ai_settings';
       }
     }
 

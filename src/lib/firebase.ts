@@ -26,7 +26,7 @@ import {
   Timestamp,
   updateDoc,
 } from 'firebase/firestore';
-import type { LibraryFolder, SavedBookEntry } from '../types';
+import type { AiProvider, LibraryFolder, ProviderConfigMap, SavedBookEntry } from '../types';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyC5h6y_l6EDp6W1jygmurX5RS-b8d7E6E0',
@@ -193,15 +193,25 @@ export async function deleteCloudFolder(uid: string, folderId: string): Promise<
 }
 
 export async function saveCloudBook(uid: string, book: SavedBookEntry): Promise<void> {
-  // Strip large markdownContent before saving metadata blueprint to Firestore so docs stay tiny & fast
-  const compactChapters = book.chapters.slice(0, 180).map((c) => ({
-    id: c.id,
-    title: c.title,
-    startPage: c.startPage,
-    endPage: c.endPage,
-    source: c.source,
-    selected: c.selected,
-  }));
+  // Keep chapter Markdown content up to a safe ~550KB budget per Firestore doc (1MB hard limit)
+  let remainingBudget = 550_000;
+  const compactChapters = book.chapters.slice(0, 180).map((c) => {
+    let md: string | undefined;
+    if (c.markdownContent && remainingBudget > 0) {
+      md = c.markdownContent.slice(0, remainingBudget);
+      remainingBudget -= md.length;
+    }
+    return {
+      id: c.id,
+      title: c.title,
+      startPage: c.startPage,
+      endPage: c.endPage,
+      source: c.source,
+      selected: c.selected,
+      ...(md ? { markdownContent: md } : {}),
+      ...(c.wordCount ? { wordCount: c.wordCount } : {}),
+    };
+  });
 
   await setDoc(doc(db, 'users', uid, 'books', book.id), {
     fileName: book.fileName.slice(0, 220),
@@ -210,6 +220,35 @@ export async function saveCloudBook(uid: string, book: SavedBookEntry): Promise<
     chapters: compactChapters,
     savedAt: book.savedAt,
   });
+}
+
+export async function loadCloudAiSettings(uid: string): Promise<{
+  primaryProvider: AiProvider;
+  configs: Partial<ProviderConfigMap>;
+} | null> {
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'private', 'ai_settings'));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      primaryProvider: (data.primaryProvider as AiProvider) || 'gemini',
+      configs: (data.configs || {}) as Partial<ProviderConfigMap>,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveCloudAiSettings(
+  uid: string,
+  primaryProvider: AiProvider,
+  configs: ProviderConfigMap
+): Promise<void> {
+  await setDoc(doc(db, 'users', uid, 'private', 'ai_settings'), {
+    primaryProvider,
+    configs,
+    updatedAt: Date.now(),
+  }).catch(() => {});
 }
 
 export async function deleteCloudBook(uid: string, bookId: string): Promise<void> {

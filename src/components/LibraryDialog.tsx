@@ -232,15 +232,19 @@ export function LibraryDialog({
                     <button
                       type="button"
                       className="btn btn-teal btn-sm"
-                      disabled={!hasLoadedPdf}
+                      disabled={!hasLoadedPdf && !entry.chapters.some((c) => Boolean(c.markdownContent))}
                       title={
                         hasLoadedPdf
                           ? lang === 'fa'
-                            ? 'اعمال این فصل‌بندی روی PDF فعلی'
-                            : 'Apply these chapters to current PDF'
-                          : lang === 'fa'
-                            ? 'ابتدا فایل PDF کتاب را باز کنید'
-                            : 'Open the book PDF first'
+                            ? 'اعمال این فصل‌بندی روی فایل فعلی'
+                            : 'Apply these chapters to current file'
+                          : entry.chapters.some((c) => Boolean(c.markdownContent))
+                            ? lang === 'fa'
+                              ? 'باز کردن مستقیم متن‌های ذخیره‌شده بدون نیاز به آپلود مجدد'
+                              : 'Open saved Markdown chapters directly without re-uploading'
+                            : lang === 'fa'
+                              ? 'برای فایل‌های PDF ابتدا فایل اصلی را انتخاب کنید'
+                              : 'Open the original PDF first'
                       }
                       onClick={() => {
                         onApplySavedChapters(entry);
@@ -248,7 +252,15 @@ export function LibraryDialog({
                       }}
                     >
                       <RotateCcw size={14} aria-hidden="true" />
-                      <span>{lang === 'fa' ? 'بارگذاری فصل‌ها' : 'Load Chapters'}</span>
+                      <span>
+                        {!hasLoadedPdf && entry.chapters.some((c) => Boolean(c.markdownContent))
+                          ? lang === 'fa'
+                            ? 'باز کردن مستقیم'
+                            : 'Open Saved'
+                          : lang === 'fa'
+                            ? 'بارگذاری فصل‌ها'
+                            : 'Load Chapters'}
+                      </span>
                     </button>
                     <button
                       type="button"
