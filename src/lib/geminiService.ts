@@ -20,9 +20,9 @@ export const ALL_PROVIDERS: AiProvider[] = [
 ];
 
 export const DEFAULT_PROVIDER_CONFIGS: ProviderConfigMap = {
-  groq: { apiKey: '', model: 'llama-3.3-70b-versatile' },
+  groq: { apiKey: '', model: 'openai/gpt-oss-20b' },
   cerebras: { apiKey: '', model: 'llama-3.3-70b' },
-  gemini: { apiKey: '', model: 'gemini-3.8-flash' },
+  gemini: { apiKey: '', model: 'gemini-3.5-flash-lite' },
   openrouter: { apiKey: '', model: 'meta-llama/llama-3.3-70b-instruct:free' },
   mistral: { apiKey: '', model: 'mistral-small-latest' },
   custom: { apiKey: '', model: '', baseUrl: '' },
@@ -33,6 +33,13 @@ const OPENAI_ENDPOINTS: Partial<Record<AiProvider, string>> = {
   cerebras: 'https://api.cerebras.ai/v1/chat/completions',
   openrouter: 'https://openrouter.ai/api/v1/chat/completions',
   mistral: 'https://api.mistral.ai/v1/chat/completions',
+};
+
+const OPENAI_MODELS_ENDPOINTS: Partial<Record<AiProvider, string>> = {
+  groq: 'https://api.groq.com/openai/v1/models',
+  cerebras: 'https://api.cerebras.ai/v1/models',
+  openrouter: 'https://openrouter.ai/api/v1/models',
+  mistral: 'https://api.mistral.ai/v1/models',
 };
 
 interface RawChapter {
@@ -81,6 +88,31 @@ export async function fetchAvailableGeminiModels(apiKey: string): Promise<Remote
     trimmedKey
   )}&pageSize=100`;
 
+  const blockedTerms = [
+    'embedding',
+    'imagen',
+    'veo',
+    'tts',
+    'audio',
+    'image',
+    'robotics',
+    'computer',
+    'research',
+    'gemma',
+    'aqa',
+    'exp',
+    'preview',
+    'customtools',
+    'learnlm',
+    'nano',
+    'live',
+    'vision',
+    '-001',
+    '-002',
+    '-latest',
+    'thinking',
+  ];
+
   try {
     const response = await fetchWithTimeout(endpoint, {}, 12000);
     if (!response.ok) return [];
@@ -95,24 +127,98 @@ export async function fetchAvailableGeminiModels(apiKey: string): Promise<Remote
 
     if (!Array.isArray(data.models)) return [];
 
-    return data.models
+    const clean = data.models
       .filter((m) => {
-        const name = (m.name || '').toLowerCase();
+        const id = (m.name || '').replace(/^models\//, '').toLowerCase();
         const methods = m.supportedGenerationMethods || [];
         return (
-          name.includes('gemini') &&
-          !name.includes('embedding') &&
-          !name.includes('imagen') &&
-          !name.includes('veo') &&
-          !name.includes('tts') &&
-          methods.includes('generateContent')
+          id.startsWith('gemini-') &&
+          methods.includes('generateContent') &&
+          !blockedTerms.some((term) => id.includes(term))
         );
       })
       .map((m) => {
         const id = (m.name || '').replace(/^models\//, '');
         return { id, displayName: m.displayName || id };
-      })
-      .sort((a, b) => b.id.localeCompare(a.id));
+      });
+
+    // Prioritize gemini-3.5-flash-lite first, then other flash-lite / flash / pro models, max 8 clean items
+    clean.sort((a, b) => {
+      if (a.id === 'gemini-3.5-flash-lite') return -1;
+      if (b.id === 'gemini-3.5-flash-lite') return 1;
+      const aLite = a.id.includes('flash-lite') ? 1 : 0;
+      const bLite = b.id.includes('flash-lite') ? 1 : 0;
+      if (aLite !== bLite) return bLite - aLite;
+      return b.id.localeCompare(a.id);
+    });
+
+    return clean.slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAvailableProviderModels(
+  provider: AiProvider,
+  apiKey: string
+): Promise<RemoteGeminiModel[]> {
+  if (provider === 'gemini') return fetchAvailableGeminiModels(apiKey);
+  if (provider === 'custom') return [];
+
+  const modelsUrl = OPENAI_MODELS_ENDPOINTS[provider];
+  const trimmedKey = apiKey.trim();
+  if (!modelsUrl || !trimmedKey) return [];
+
+  const blocked = [
+    'whisper',
+    'tts',
+    'guard',
+    'embed',
+    'audio',
+    'moderation',
+    'ocr',
+    'voxtral',
+    'playai',
+    'distil-whisper',
+    'prompt-guard',
+    'safeguard',
+  ];
+
+  try {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${trimmedKey}`,
+    };
+    const response = await fetchWithTimeout(modelsUrl, { headers }, 12000);
+    if (!response.ok) return [];
+
+    const data = (await response.json()) as {
+      data?: Array<{ id?: string; name?: string }>;
+    };
+    if (!Array.isArray(data.data)) return [];
+
+    let items = data.data
+      .map((m) => ({ id: String(m.id || '').trim(), displayName: String(m.name || m.id || '').trim() }))
+      .filter((m) => {
+        if (!m.id) return false;
+        const lower = m.id.toLowerCase();
+        if (blocked.some((b) => lower.includes(b))) return false;
+        if (provider === 'openrouter') return lower.endsWith(':free');
+        return true;
+      });
+
+    // Rank best fast chat models first and keep the list compact (max 10)
+    const priorityKeywords = ['gpt-oss-20b', 'qwen', 'gpt-oss-120b', 'llama-3.3', 'mistral-small'];
+    items.sort((a, b) => {
+      const aIdx = priorityKeywords.findIndex((k) => a.id.toLowerCase().includes(k));
+      const bIdx = priorityKeywords.findIndex((k) => b.id.toLowerCase().includes(k));
+      if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
+      if (aIdx !== -1) return -1;
+      if (bIdx !== -1) return 1;
+      return a.id.localeCompare(b.id);
+    });
+
+    items = items.slice(0, 10);
+    return items;
   } catch {
     return [];
   }
@@ -429,23 +535,40 @@ async function runSingleProvider(params: {
     headers['X-Title'] = 'NotebookLM Book Splitter';
   }
 
-  const response = await fetchWithTimeout(
-    endpoint,
-    {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: cred.model,
-        temperature: 0.1,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: systemInstruction },
-          { role: 'user', content: buildCompactTextPayload(context, mode) },
-        ],
-      }),
-    },
-    timeoutMs ?? 25000
-  );
+  const callOpenAiModel = (targetModel: string) =>
+    fetchWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: targetModel,
+          temperature: 0.1,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: systemInstruction },
+            { role: 'user', content: buildCompactTextPayload(context, mode) },
+          ],
+        }),
+      },
+      timeoutMs ?? 25000
+    );
+
+  let usedModel = cred.model;
+  let response = await callOpenAiModel(usedModel);
+
+  // If the selected model was deprecated/not found, auto-pick a live model from this provider and retry once
+  if (
+    provider !== 'custom' &&
+    (response.status === 404 || response.status === 400 || response.status === 503 || response.status === 429)
+  ) {
+    const liveModels = await fetchAvailableProviderModels(provider, trimmedKey);
+    const alt = liveModels.find((m) => m.id !== usedModel);
+    if (alt) {
+      usedModel = alt.id;
+      response = await callOpenAiModel(usedModel);
+    }
+  }
 
   if (!response.ok) {
     throw new Error(await extractErrorMessage(response));
@@ -461,7 +584,7 @@ async function runSingleProvider(params: {
   const outputTokens = Number(usageObj.completion_tokens) || 0;
   return {
     chapters,
-    actualModel: cred.model,
+    actualModel: usedModel,
     inputTokens,
     outputTokens,
     totalTokens: Number(usageObj.total_tokens) || inputTokens + outputTokens,

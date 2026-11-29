@@ -29,7 +29,7 @@ import {
   ALL_PROVIDERS,
   checkProviderHealth,
   DEFAULT_PROVIDER_CONFIGS,
-  fetchAvailableGeminiModels,
+  fetchAvailableProviderModels,
 } from '../lib/geminiService';
 
 interface SettingsDialogProps {
@@ -51,24 +51,24 @@ interface SettingsDialogProps {
 const PROVIDER_MODELS: Record<AiProvider, Array<{ id: string; label: Record<Language, string> }>> = {
   groq: [
     {
-      id: 'llama-3.3-70b-versatile',
+      id: 'openai/gpt-oss-20b',
       label: {
-        fa: 'Llama 3.3 70B (رایگان • فوق‌سریع و دقیق)',
-        en: 'Llama 3.3 70B (Free • Ultra-fast & accurate)',
+        fa: 'GPT-OSS 20B — پیشنهادی (فوق‌سریع و رایگان)',
+        en: 'GPT-OSS 20B — Recommended (Ultra-fast & free)',
       },
     },
     {
-      id: 'qwen/qwen3-32b',
+      id: 'qwen/qwen3.8-27b',
       label: {
-        fa: 'Qwen 3 32B (رایگان • عالی برای فارسی)',
-        en: 'Qwen 3 32B (Free • Strong Persian & English)',
+        fa: 'Qwen 3.8 27B — عالی برای فارسی و انگلیسی',
+        en: 'Qwen 3.8 27B — Strong Persian & English',
       },
     },
     {
-      id: 'llama-3.1-8b-instant',
+      id: 'openai/gpt-oss-120b',
       label: {
-        fa: 'Llama 3.1 8B Instant (فوق‌سریع و سبک)',
-        en: 'Llama 3.1 8B Instant (Instant & light)',
+        fa: 'GPT-OSS 120B — حرفه‌ای و بسیار دقیق',
+        en: 'GPT-OSS 120B — Flagship accuracy',
       },
     },
   ],
@@ -87,20 +87,20 @@ const PROVIDER_MODELS: Record<AiProvider, Array<{ id: string; label: Record<Lang
         en: 'Qwen 3 32B (Blazing fast • Great for Persian)',
       },
     },
-    {
-      id: 'llama3.1-8b',
-      label: {
-        fa: 'Llama 3.1 8B (سریع‌ترین پاسخ‌دهی)',
-        en: 'Llama 3.1 8B (Fastest throughput)',
-      },
-    },
   ],
   gemini: [
     {
+      id: 'gemini-3.5-flash-lite',
+      label: {
+        fa: 'Gemini 3.5 Flash-Lite — پیشنهادی (فوق‌سریع + بدون شلوغی سرور)',
+        en: 'Gemini 3.5 Flash-Lite — Recommended (Ultra-fast & reliable)',
+      },
+    },
+    {
       id: 'gemini-3.8-flash',
       label: {
-        fa: 'Gemini 3.8 Flash — پیشنهادی (سریع + Vision کتاب اسکن‌شده)',
-        en: 'Gemini 3.8 Flash — Recommended (Fast + Scanned PDF Vision)',
+        fa: 'Gemini 3.8 Flash — دقیق + Vision کتاب اسکن‌شده',
+        en: 'Gemini 3.8 Flash — High accuracy + Scanned PDF Vision',
       },
     },
   ],
@@ -251,7 +251,7 @@ export function SettingsDialog({
   const [draftProvider, setDraftProvider] = useState<AiProvider>(primaryProvider);
   const [draftConfigs, setDraftConfigs] = useState<ProviderConfigMap>(() => cloneConfigs(configs));
   const [draftTheme, setDraftTheme] = useState<ThemePreference>(theme);
-  const [liveGeminiModels, setLiveGeminiModels] = useState<RemoteGeminiModel[]>([]);
+  const [liveModelsMap, setLiveModelsMap] = useState<Partial<Record<AiProvider, RemoteGeminiModel[]>>>({});
   const [loadingModels, setLoadingModels] = useState(false);
   const [showKey, setShowKey] = useState(false);
   const [testingOne, setTestingOne] = useState(false);
@@ -274,29 +274,28 @@ export function SettingsDialog({
     else if (!open && dialog.open) dialog.close();
   }, [open]);
 
-  // Automatically load Google's real available models when Gemini is open with a key
+  // Automatically load clean active models for whichever provider is selected when a key is present
   useEffect(() => {
-    const key = draftConfigs.gemini.apiKey.trim();
-    if (!open || draftProvider !== 'gemini' || key.length <= 15 || liveGeminiModels.length > 0) {
+    const key = draftConfigs[draftProvider].apiKey.trim();
+    const existing = liveModelsMap[draftProvider];
+    if (!open || draftProvider === 'custom' || key.length <= 15 || (existing && existing.length > 0)) {
       return;
     }
     let cancelled = false;
     setLoadingModels(true);
-    void fetchAvailableGeminiModels(key)
+    void fetchAvailableProviderModels(draftProvider, key)
       .then((models) => {
         if (cancelled || models.length === 0) return;
-        setLiveGeminiModels(models);
+        setLiveModelsMap((prev) => ({ ...prev, [draftProvider]: models }));
         setDraftConfigs((prev) => {
-          const cur = prev.gemini.model;
+          const cur = prev[draftProvider].model;
           if (models.some((m) => m.id === cur)) return prev;
           const preferred =
-            models.find((m) => m.id === DEFAULT_PROVIDER_CONFIGS.gemini.model) ||
-            models.find((m) => m.id.includes('flash') && !m.id.includes('lite')) ||
-            models[0];
+            models.find((m) => m.id === DEFAULT_PROVIDER_CONFIGS[draftProvider].model) || models[0];
           if (!preferred) return prev;
           return {
             ...prev,
-            gemini: { ...prev.gemini, model: preferred.id },
+            [draftProvider]: { ...prev[draftProvider], model: preferred.id },
           };
         });
       })
@@ -306,7 +305,7 @@ export function SettingsDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, draftProvider, draftConfigs.gemini.apiKey, liveGeminiModels.length]);
+  }, [open, draftProvider, draftConfigs, liveModelsMap]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -358,18 +357,16 @@ export function SettingsDialog({
     }));
   };
 
-  const handleRefreshGeminiModels = async () => {
-    if (draftProvider !== 'gemini' || !currentCred.apiKey.trim()) return;
+  const handleRefreshProviderModels = async () => {
+    if (draftProvider === 'custom' || !currentCred.apiKey.trim()) return;
     setLoadingModels(true);
     try {
-      const models = await fetchAvailableGeminiModels(currentCred.apiKey);
+      const models = await fetchAvailableProviderModels(draftProvider, currentCred.apiKey);
       if (models.length > 0) {
-        setLiveGeminiModels(models);
+        setLiveModelsMap((prev) => ({ ...prev, [draftProvider]: models }));
         if (!models.some((m) => m.id === currentCred.model)) {
           const preferred =
-            models.find((m) => m.id === DEFAULT_PROVIDER_CONFIGS.gemini.model) ||
-            models.find((m) => m.id.includes('flash') && !m.id.includes('lite')) ||
-            models[0];
+            models.find((m) => m.id === DEFAULT_PROVIDER_CONFIGS[draftProvider].model) || models[0];
           if (preferred) updateCurrentCred({ model: preferred.id });
         }
       }
@@ -382,15 +379,13 @@ export function SettingsDialog({
     setTestingOne(true);
     try {
       let credToTest = { ...currentCred };
-      if (draftProvider === 'gemini' && credToTest.apiKey.trim()) {
-        const models = await fetchAvailableGeminiModels(credToTest.apiKey);
+      if (draftProvider !== 'custom' && credToTest.apiKey.trim()) {
+        const models = await fetchAvailableProviderModels(draftProvider, credToTest.apiKey);
         if (models.length > 0) {
-          setLiveGeminiModels(models);
+          setLiveModelsMap((prev) => ({ ...prev, [draftProvider]: models }));
           if (!models.some((m) => m.id === credToTest.model)) {
             const preferred =
-              models.find((m) => m.id === DEFAULT_PROVIDER_CONFIGS.gemini.model) ||
-              models.find((m) => m.id.includes('flash') && !m.id.includes('lite')) ||
-              models[0];
+              models.find((m) => m.id === DEFAULT_PROVIDER_CONFIGS[draftProvider].model) || models[0];
             if (preferred) {
               credToTest = { ...credToTest, model: preferred.id };
               updateCurrentCred({ model: preferred.id });
@@ -458,7 +453,8 @@ export function SettingsDialog({
 
   const activeHealth = healthMap[draftProvider];
   const staticModels = PROVIDER_MODELS[draftProvider];
-  const hasLiveGemini = draftProvider === 'gemini' && liveGeminiModels.length > 0;
+  const currentLiveModels = liveModelsMap[draftProvider] || [];
+  const hasLiveModels = draftProvider !== 'custom' && currentLiveModels.length > 0;
   const staticHasCurrent = staticModels.some((m) => m.id === currentCred.model);
 
   return (
@@ -633,15 +629,15 @@ export function SettingsDialog({
               <label htmlFor="provider-model" className="field-label">
                 {lang === 'fa' ? `مدل ${pMeta.shortName}` : `${pMeta.shortName} Model`}
               </label>
-              {draftProvider === 'gemini' && (
+              {draftProvider !== 'custom' && (
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
                   disabled={!currentCred.apiKey.trim() || loadingModels}
-                  onClick={() => void handleRefreshGeminiModels()}
+                  onClick={() => void handleRefreshProviderModels()}
                 >
                   <RefreshCw size={13} className={loadingModels ? 'spin' : ''} aria-hidden="true" />
-                  <span>{lang === 'fa' ? 'دریافت مدل‌های زنده گوگل' : 'Refresh Live Models'}</span>
+                  <span>{lang === 'fa' ? 'دریافت مدل‌های فعال' : 'Refresh Active Models'}</span>
                 </button>
               )}
             </div>
@@ -664,10 +660,10 @@ export function SettingsDialog({
                 onChange={(e) => updateCurrentCred({ model: e.target.value })}
                 className="text-input"
               >
-                {hasLiveGemini ? (
-                  liveGeminiModels.map((m) => (
+                {hasLiveModels ? (
+                  currentLiveModels.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.displayName} ({m.id})
+                      {m.displayName === m.id ? m.id : `${m.displayName} (${m.id})`}
                     </option>
                   ))
                 ) : (

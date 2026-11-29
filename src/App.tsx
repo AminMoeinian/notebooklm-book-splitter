@@ -136,8 +136,20 @@ export function App() {
           base.custom.baseUrl = '';
           base.custom.model = '';
         }
-        if (base.gemini.model === 'gemini-3.8-flash-lite') {
-          base.gemini.model = 'gemini-3.8-flash';
+        // Migrate deprecated or slow default models to verified fast production models
+        if (
+          base.gemini.model === 'gemini-3.8-flash' ||
+          base.gemini.model === 'gemini-3.8-flash-lite' ||
+          base.gemini.model === 'gemini-2.5-flash'
+        ) {
+          base.gemini.model = 'gemini-3.5-flash-lite';
+        }
+        if (
+          base.groq.model === 'llama-3.1-8b-instant' ||
+          base.groq.model === 'llama-3.3-70b-versatile' ||
+          base.groq.model === 'qwen/qwen3-32b'
+        ) {
+          base.groq.model = 'openai/gpt-oss-20b';
         }
       } else {
         // Migrate legacy single Gemini key if present
