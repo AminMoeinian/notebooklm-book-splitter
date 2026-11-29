@@ -28,11 +28,12 @@ import type {
   ChapterItem,
   CumulativeUsageStats,
   ExportProgress,
-  GeminiModel,
   Language,
   LibraryFolder,
   NamingFormat,
   PdfMeta,
+  ProviderConfigMap,
+  ProviderHealth,
   SavedBookEntry,
   ThemePreference,
 } from './types';
@@ -46,7 +47,12 @@ import {
   loadPdfDocument,
   type PdfJsDocument,
 } from './lib/pdfAnalyzer';
-import { DEFAULT_GEMINI_MODEL, detectChaptersWithAi, type GeminiSplitMode } from './lib/geminiService';
+import {
+  ALL_PROVIDERS,
+  DEFAULT_PROVIDER_CONFIGS,
+  detectChaptersWithAutoFallback,
+  type GeminiSplitMode,
+} from './lib/geminiService';
 import { downloadSingleChapter, exportChaptersAsZip } from './lib/pdfSplitter';
 import { generateSampleBookPdf } from './lib/samplePdf';
 import { ChapterTable } from './components/ChapterTable';
@@ -57,8 +63,8 @@ import { UsageReportDialog } from './components/UsageReportDialog';
 
 const STORAGE_LANG = 'nlm_splitter_lang';
 const STORAGE_PROVIDER = 'nlm_splitter_ai_provider';
-const STORAGE_KEY = 'nlm_splitter_gemini_key';
-const STORAGE_MODEL = 'nlm_splitter_gemini_model';
+const STORAGE_CONFIGS = 'nlm_splitter_provider_configs';
+const STORAGE_LEGACY_KEY = 'nlm_splitter_gemini_key';
 const STORAGE_SCHEME = 'color-scheme';
 const STORAGE_USAGE = 'nlm_splitter_usage_stats';
 const STORAGE_FOLDERS = 'nlm_splitter_folders';
@@ -104,35 +110,51 @@ export function App() {
     }
   });
 
-  const [provider, setProvider] = useState<AiProvider>(() => {
+  const [providerConfigs, setProviderConfigs] = useState<ProviderConfigMap>(() => {
+    const base: ProviderConfigMap = {
+      groq: { ...DEFAULT_PROVIDER_CONFIGS.groq },
+      cerebras: { ...DEFAULT_PROVIDER_CONFIGS.cerebras },
+      gemini: { ...DEFAULT_PROVIDER_CONFIGS.gemini },
+      openrouter: { ...DEFAULT_PROVIDER_CONFIGS.openrouter },
+      mistral: { ...DEFAULT_PROVIDER_CONFIGS.mistral },
+      custom: { ...DEFAULT_PROVIDER_CONFIGS.custom },
+    };
     try {
-      const saved = localStorage.getItem(STORAGE_PROVIDER);
-      if (saved === 'groq' || saved === 'openrouter') return saved;
-    } catch {
-      // Ignore
-    }
-    return 'gemini';
-  });
-
-  const [apiKey, setApiKey] = useState<string>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
-
-  const [model, setModel] = useState<GeminiModel>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_MODEL);
-      if (saved && saved !== 'gemini-2.5-flash' && saved !== 'gemini-2.0-flash') {
-        return saved;
+      const raw = localStorage.getItem(STORAGE_CONFIGS);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<ProviderConfigMap>;
+        for (const p of ALL_PROVIDERS) {
+          if (parsed[p]) {
+            base[p] = {
+              ...base[p],
+              ...parsed[p],
+            };
+          }
+        }
+      } else {
+        // Migrate legacy single Gemini key if present
+        const legacyKey = localStorage.getItem(STORAGE_LEGACY_KEY);
+        if (legacyKey) {
+          base.gemini.apiKey = legacyKey;
+        }
       }
     } catch {
       // Ignore
     }
-    return DEFAULT_GEMINI_MODEL;
+    return base;
   });
+
+  const [primaryProvider, setPrimaryProvider] = useState<AiProvider>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_PROVIDER) as AiProvider | null;
+      if (saved && ALL_PROVIDERS.includes(saved)) return saved;
+    } catch {
+      // Ignore
+    }
+    return 'groq';
+  });
+
+  const [healthMap, setHealthMap] = useState<Partial<Record<AiProvider, ProviderHealth>>>({});
 
   const [theme, setTheme] = useState<ThemePreference>(readStoredTheme);
 
@@ -304,16 +326,18 @@ export function App() {
   };
 
   const handleSaveSettings = useCallback(
-    (next: { provider: AiProvider; apiKey: string; model: GeminiModel; theme: ThemePreference }) => {
-      setProvider(next.provider);
-      setApiKey(next.apiKey);
-      setModel(next.model);
+    (next: {
+      primaryProvider: AiProvider;
+      configs: ProviderConfigMap;
+      theme: ThemePreference;
+    }) => {
+      setPrimaryProvider(next.primaryProvider);
+      setProviderConfigs(next.configs);
       setTheme(next.theme);
       applyColorScheme(next.theme);
       try {
-        localStorage.setItem(STORAGE_PROVIDER, next.provider);
-        localStorage.setItem(STORAGE_KEY, next.apiKey);
-        localStorage.setItem(STORAGE_MODEL, next.model);
+        localStorage.setItem(STORAGE_PROVIDER, next.primaryProvider);
+        localStorage.setItem(STORAGE_CONFIGS, JSON.stringify(next.configs));
       } catch {
         // Ignore
       }
@@ -436,9 +460,15 @@ export function App() {
     }
   };
 
+  const configuredProvidersCount = ALL_PROVIDERS.filter((p) => {
+    const c = providerConfigs[p];
+    if (p === 'custom') return Boolean(c.baseUrl?.trim());
+    return Boolean(c.apiKey.trim());
+  }).length;
+
   const handleAiDetect = async (mode: GeminiSplitMode) => {
     if (!pdfDocRef.current || !pdfMeta) return;
-    if (!apiKey.trim()) {
+    if (configuredProvidersCount === 0) {
       setSettingsOpen(true);
       return;
     }
@@ -455,22 +485,24 @@ export function App() {
     try {
       const ctx = await extractContextForGemini(pdfDocRef.current);
       setProcessingStage(2);
-      if (ctx.isLikelyScanned) {
-        setAiStatus(t.aiAnalyzingScanned);
-      } else {
-        setAiStatus(
-          lang === 'fa'
-            ? `مرحله ۲ از ۳: در حال تحلیل با ${model} (${provider.toUpperCase()})...`
-            : `Step 2 of 3: Analyzing structure with ${model} (${provider.toUpperCase()})...`
-        );
-      }
 
-      const result = await detectChaptersWithAi({
-        provider,
-        apiKey,
-        model,
+      const result = await detectChaptersWithAutoFallback({
+        primaryProvider,
+        configs: providerConfigs,
+        healthMap,
         mode,
         context: ctx,
+        onAttempt: (attemptProvider, attemptModel, idx, total) => {
+          if (ctx.isLikelyScanned && attemptProvider === 'gemini') {
+            setAiStatus(t.aiAnalyzingScanned);
+          } else {
+            setAiStatus(
+              lang === 'fa'
+                ? `مرحله ۲ از ۳: تلاش ${idx} از ${total} با ${attemptProvider.toUpperCase()} (${attemptModel})...`
+                : `Step 2 of 3: Attempt ${idx}/${total} via ${attemptProvider.toUpperCase()} (${attemptModel})...`
+            );
+          }
+        },
       });
 
       setProcessingStage(3);
@@ -938,7 +970,7 @@ export function App() {
                 </div>
               </div>
 
-              {!apiKey.trim() && (
+              {configuredProvidersCount === 0 ? (
                 <div className="banner banner-info">
                   <div className="banner-content">
                     <Sparkles size={16} aria-hidden="true" />
@@ -952,6 +984,26 @@ export function App() {
                     {t.openSettingsLink}
                   </button>
                 </div>
+              ) : (
+                configuredProvidersCount >= 2 && (
+                  <div className="banner banner-success">
+                    <div className="banner-content">
+                      <CheckCircle2 size={16} aria-hidden="true" />
+                      <span>
+                        {lang === 'fa'
+                          ? `فالبک خودکار فعال است (${configuredProvidersCount} سرویس آماده — اولویت: ${primaryProvider.toUpperCase()})`
+                          : `Smart auto-failover active across ${configuredProvidersCount} providers (Primary: ${primaryProvider.toUpperCase()})`}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setSettingsOpen(true)}
+                    >
+                      {t.settingsBtn}
+                    </button>
+                  </div>
+                )
               )}
 
               {aiStatus && (
@@ -1296,9 +1348,10 @@ export function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         lang={lang}
-        provider={provider}
-        apiKey={apiKey}
-        model={model}
+        primaryProvider={primaryProvider}
+        configs={providerConfigs}
+        healthMap={healthMap}
+        onUpdateHealth={setHealthMap}
         theme={theme}
         onSave={handleSaveSettings}
       />

@@ -1,17 +1,41 @@
-import type { AiProvider, AiUsageReport, ChapterItem, GeminiModel, RemoteGeminiModel } from '../types';
+import type {
+  AiProvider,
+  AiUsageReport,
+  ChapterItem,
+  ProviderConfigMap,
+  ProviderHealth,
+  RemoteGeminiModel,
+} from '../types';
 import { createChapterId, type GeminiBookContext } from './pdfAnalyzer';
 
 export type GeminiSplitMode = 'ai-chapters' | 'ai-topics';
 
-export const DEFAULT_MODELS: Record<AiProvider, string> = {
-  gemini: 'gemini-3.8-flash',
-  groq: 'llama-3.3-70b-versatile',
-  openrouter: 'meta-llama/llama-3.3-70b-instruct:free',
+export const ALL_PROVIDERS: AiProvider[] = [
+  'groq',
+  'cerebras',
+  'gemini',
+  'openrouter',
+  'mistral',
+  'custom',
+];
+
+export const DEFAULT_PROVIDER_CONFIGS: ProviderConfigMap = {
+  groq: { apiKey: '', model: 'llama-3.3-70b-versatile' },
+  cerebras: { apiKey: '', model: 'llama-3.3-70b' },
+  gemini: { apiKey: '', model: 'gemini-3.8-flash' },
+  openrouter: { apiKey: '', model: 'meta-llama/llama-3.3-70b-instruct:free' },
+  mistral: { apiKey: '', model: 'mistral-small-latest' },
+  custom: { apiKey: '', model: 'gpt-4o-mini', baseUrl: 'http://localhost:8000/v1' },
 };
 
-export const DEFAULT_GEMINI_MODEL = DEFAULT_MODELS.gemini;
+const OPENAI_ENDPOINTS: Partial<Record<AiProvider, string>> = {
+  groq: 'https://api.groq.com/openai/v1/chat/completions',
+  cerebras: 'https://api.cerebras.ai/v1/chat/completions',
+  openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+  mistral: 'https://api.mistral.ai/v1/chat/completions',
+};
 
-interface GeminiRawChapter {
+interface RawChapter {
   title: string;
   startPage: number;
   endPage: number;
@@ -20,7 +44,7 @@ interface GeminiRawChapter {
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
-  timeoutMs = 45000
+  timeoutMs = 24000
 ): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -28,12 +52,25 @@ async function fetchWithTimeout(
     return await fetch(url, { ...init, signal: controller.signal });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error('Request timed out (45s). Please try a faster model or check your connection/VPN.');
+      throw new Error(`Timed out after ${Math.round(timeoutMs / 1000)}s`);
     }
     throw err;
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function extractErrorMessage(response: Response): Promise<string> {
+  const errBody = await response.text().catch(() => '');
+  let message = `HTTP ${response.status}`;
+  try {
+    const parsed = JSON.parse(errBody);
+    if (parsed?.error?.message) message = parsed.error.message;
+    else if (parsed?.message) message = parsed.message;
+  } catch {
+    if (errBody) message = errBody.slice(0, 180);
+  }
+  return message;
 }
 
 export async function fetchAvailableGeminiModels(apiKey: string): Promise<RemoteGeminiModel[]> {
@@ -45,7 +82,7 @@ export async function fetchAvailableGeminiModels(apiKey: string): Promise<Remote
   )}&pageSize=100`;
 
   try {
-    const response = await fetchWithTimeout(endpoint, {}, 15000);
+    const response = await fetchWithTimeout(endpoint, {}, 12000);
     if (!response.ok) return [];
 
     const data = (await response.json()) as {
@@ -73,10 +110,7 @@ export async function fetchAvailableGeminiModels(apiKey: string): Promise<Remote
       })
       .map((m) => {
         const id = (m.name || '').replace(/^models\//, '');
-        return {
-          id,
-          displayName: m.displayName || id,
-        };
+        return { id, displayName: m.displayName || id };
       })
       .sort((a, b) => b.id.localeCompare(a.id));
   } catch {
@@ -84,19 +118,31 @@ export async function fetchAvailableGeminiModels(apiKey: string): Promise<Remote
   }
 }
 
-export async function testAiConnection(params: {
-  provider: AiProvider;
-  apiKey: string;
-  model: GeminiModel;
-}): Promise<{ ok: boolean; error?: string }> {
-  const { provider, apiKey, model } = params;
-  const trimmedKey = apiKey.trim();
-  if (!trimmedKey) return { ok: false, error: 'Empty API key' };
+function resolveOpenAiEndpoint(provider: AiProvider, customBaseUrl?: string): string {
+  if (provider === 'custom') {
+    const base = (customBaseUrl || '').trim().replace(/\/+$/, '');
+    if (!base) throw new Error('Custom Base URL is empty');
+    return base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+  }
+  const url = OPENAI_ENDPOINTS[provider];
+  if (!url) throw new Error(`Unsupported provider: ${provider}`);
+  return url;
+}
+
+export async function checkProviderHealth(
+  provider: AiProvider,
+  cred: { apiKey: string; model: string; baseUrl?: string }
+): Promise<ProviderHealth> {
+  const startedAt = performance.now();
+  const trimmedKey = cred.apiKey.trim();
+  if (!trimmedKey && provider !== 'custom') {
+    return { ok: false, error: 'Missing API key', checkedAt: Date.now() };
+  }
 
   try {
     if (provider === 'gemini') {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        model
+        cred.model
       )}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
       const response = await fetchWithTimeout(
         endpoint,
@@ -104,66 +150,84 @@ export async function testAiConnection(params: {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }],
-            generationConfig: { maxOutputTokens: 16 },
+            contents: [{ role: 'user', parts: [{ text: 'OK' }] }],
+            generationConfig: { maxOutputTokens: 8 },
           }),
         },
-        20000
+        15000
       );
+      const latencyMs = Math.round(performance.now() - startedAt);
       if (!response.ok) {
-        return { ok: false, error: await extractErrorMessage(response) };
+        return {
+          ok: false,
+          latencyMs,
+          error: await extractErrorMessage(response),
+          checkedAt: Date.now(),
+        };
       }
-      return { ok: true };
+      return { ok: true, latencyMs, checkedAt: Date.now() };
     }
 
-    // OpenAI-compatible providers: Groq & OpenRouter
-    const baseUrl =
-      provider === 'groq'
-        ? 'https://api.groq.com/openai/v1/chat/completions'
-        : 'https://openrouter.ai/api/v1/chat/completions';
-
+    const endpoint = resolveOpenAiEndpoint(provider, cred.baseUrl);
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${trimmedKey}`,
     };
+    if (trimmedKey) headers.Authorization = `Bearer ${trimmedKey}`;
     if (provider === 'openrouter') {
       headers['HTTP-Referer'] = window.location.origin;
       headers['X-Title'] = 'NotebookLM Book Splitter';
     }
 
     const response = await fetchWithTimeout(
-      baseUrl,
+      endpoint,
       {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: 'Reply with OK' }],
-          max_tokens: 16,
+          model: cred.model,
+          messages: [{ role: 'user', content: 'OK' }],
+          max_tokens: 8,
         }),
       },
-      20000
+      15000
     );
 
-    if (!response.ok) {
-      return { ok: false, error: await extractErrorMessage(response) };
-    }
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
-}
+    const latencyMs = Math.round(performance.now() - startedAt);
+    const remainingRequests =
+      response.headers.get('x-ratelimit-remaining-requests') ||
+      response.headers.get('x-ratelimit-remaining-requests-day') ||
+      undefined;
+    const remainingTokens =
+      response.headers.get('x-ratelimit-remaining-tokens') ||
+      response.headers.get('x-ratelimit-remaining-tokens-minute') ||
+      undefined;
 
-async function extractErrorMessage(response: Response): Promise<string> {
-  const errBody = await response.text().catch(() => '');
-  let message = `HTTP ${response.status}`;
-  try {
-    const parsed = JSON.parse(errBody);
-    if (parsed?.error?.message) message = parsed.error.message;
-  } catch {
-    if (errBody) message = errBody.slice(0, 200);
+    if (!response.ok) {
+      return {
+        ok: false,
+        latencyMs,
+        remainingRequests,
+        remainingTokens,
+        error: await extractErrorMessage(response),
+        checkedAt: Date.now(),
+      };
+    }
+
+    return {
+      ok: true,
+      latencyMs,
+      remainingRequests,
+      remainingTokens,
+      checkedAt: Date.now(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      latencyMs: Math.round(performance.now() - startedAt),
+      error: err instanceof Error ? err.message : String(err),
+      checkedAt: Date.now(),
+    };
   }
-  return message;
 }
 
 function buildSystemPrompt(totalPages: number, mode: GeminiSplitMode): string {
@@ -174,11 +238,11 @@ function buildSystemPrompt(totalPages: number, mode: GeminiSplitMode): string {
       : `You are an expert academic librarian extracting the exact chapter structure of a PDF book (${totalPages} PDF pages) for Google NotebookLM.`
   }
 Rules:
-1. Give every section a clear, descriptive, human-readable title in the SAME language as the book (e.g., "فصل ۱: مقدمه‌ای بر روش تحقیق" or "Chapter 1: Research Foundations"). NEVER use bare numbers like "1" or "2" as titles!
-2. CRITICAL: Return ACTUAL 1-based PDF page numbers (matching the [PDF Page N] markers), NOT printed book page numbers. Calculate the offset between printed TOC numbers and [PDF Page N] carefully.
+1. Give every section a clear, descriptive, human-readable title in the SAME language as the book (e.g., "فصل ۱: مقدمه‌ای بر روش تحقیق" or "Chapter 1: Research Foundations"). NEVER return bare numbers like "1" or "2".
+2. CRITICAL: Return ACTUAL 1-based PDF page numbers matching the [PDF Page N] markers, NOT printed book page numbers.
 3. startPage and endPage must be integers in [1, ${totalPages}], sorted ascending, non-overlapping.
 4. Keep total sections <= 48.
-5. Return ONLY valid JSON matching: {"chapters":[{"title":"...","startPage":1,"endPage":20}]}`;
+5. Return ONLY valid JSON: {"chapters":[{"title":"...","startPage":1,"endPage":20}]}`;
 }
 
 function buildCompactTextPayload(context: GeminiBookContext, mode: GeminiSplitMode): string {
@@ -186,29 +250,29 @@ function buildCompactTextPayload(context: GeminiBookContext, mode: GeminiSplitMo
   return `Total PDF pages: ${context.totalPages}
 
 === FIRST PAGES (FRONT MATTER & TABLE OF CONTENTS) ===
-${context.tocText.slice(0, 14000)}
+${context.tocText.slice(0, 11000)}
 
 === SAMPLED PAGE HEADERS FOR PAGE-OFFSET CALIBRATION ===
-${context.pageHeadingsSample.slice(0, 9000)}
+${context.pageHeadingsSample.slice(0, 7000)}
 
 Extract the clean JSON list of ${
     isTopics ? 'study topics/modules' : 'chapters'
-  } with descriptive titles (never bare numbers) and exact 1-based PDF startPage & endPage.`;
+  } with descriptive titles and exact 1-based PDF startPage & endPage.`;
 }
 
 function parseChaptersJson(rawText: string, totalPages: number, mode: GeminiSplitMode): ChapterItem[] {
-  let parsed: { chapters?: GeminiRawChapter[] };
+  let parsed: { chapters?: RawChapter[] };
   try {
     parsed = JSON.parse(rawText);
   } catch {
     const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) throw new Error('Could not parse JSON returned by the AI model.');
+    if (!jsonMatch) throw new Error('Could not parse JSON returned by the model.');
     parsed = JSON.parse(jsonMatch[0]);
   }
 
   const rawChapters = Array.isArray(parsed.chapters) ? parsed.chapters : [];
   if (rawChapters.length === 0) {
-    throw new Error('The AI model did not return any chapters.');
+    throw new Error('Model returned an empty chapter list.');
   }
 
   return rawChapters
@@ -231,156 +295,109 @@ function parseChaptersJson(rawText: string, totalPages: number, mode: GeminiSpli
     .sort((a, b) => a.startPage - b.startPage);
 }
 
-export interface AiDetectionResult {
-  chapters: ChapterItem[];
-  usage: AiUsageReport;
-}
-
-export async function detectChaptersWithAi(params: {
+async function runSingleProvider(params: {
   provider: AiProvider;
-  apiKey: string;
-  model: GeminiModel;
+  cred: { apiKey: string; model: string; baseUrl?: string };
   mode: GeminiSplitMode;
   context: GeminiBookContext;
-}): Promise<AiDetectionResult> {
-  const { provider, apiKey, model, mode, context } = params;
-  const trimmedKey = apiKey.trim();
-  if (!trimmedKey) {
-    throw new Error('Missing API key.');
-  }
-
-  const startedAt = performance.now();
+}): Promise<{ chapters: ChapterItem[]; inputTokens: number; outputTokens: number; totalTokens: number }> {
+  const { provider, cred, mode, context } = params;
+  const trimmedKey = cred.apiKey.trim();
   const systemInstruction = buildSystemPrompt(context.totalPages, mode);
 
   if (provider === 'gemini') {
     const parts: Array<Record<string, unknown>> = [];
-
     if (context.isLikelyScanned && context.tocImagesBase64.length > 0) {
       parts.push({
         text: `This PDF appears to be scanned. Below are the first ${context.tocImagesBase64.length} pages (labeled by actual 1-based PDF page number). Total PDF pages: ${context.totalPages}. Read the Table of Contents and return the JSON list of chapters with descriptive titles.`,
       });
       for (const img of context.tocImagesBase64) {
         parts.push({ text: `[PDF Page ${img.pageNumber}]` });
-        parts.push({
-          inlineData: {
-            mimeType: 'image/jpeg',
-            data: img.base64,
-          },
-        });
+        parts.push({ inlineData: { mimeType: 'image/jpeg', data: img.base64 } });
       }
     } else {
       parts.push({ text: buildCompactTextPayload(context, mode) });
     }
 
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model
+      cred.model
     )}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
 
-    const body = JSON.stringify({
-      systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents: [{ role: 'user', parts }],
-      generationConfig: {
-        temperature: 0.1,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: 'OBJECT',
-          properties: {
-            chapters: {
-              type: 'ARRAY',
-              items: {
-                type: 'OBJECT',
-                properties: {
-                  title: { type: 'STRING' },
-                  startPage: { type: 'INTEGER' },
-                  endPage: { type: 'INTEGER' },
+    const response = await fetchWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          contents: [{ role: 'user', parts }],
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: 'OBJECT',
+              properties: {
+                chapters: {
+                  type: 'ARRAY',
+                  items: {
+                    type: 'OBJECT',
+                    properties: {
+                      title: { type: 'STRING' },
+                      startPage: { type: 'INTEGER' },
+                      endPage: { type: 'INTEGER' },
+                    },
+                    required: ['title', 'startPage', 'endPage'],
+                  },
                 },
-                required: ['title', 'startPage', 'endPage'],
               },
+              required: ['chapters'],
             },
           },
-          required: ['chapters'],
-        },
+        }),
       },
-    });
+      25000
+    );
 
-    // Retry once automatically on transient 503 / 429 errors
-    let response: Response | null = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      response = await fetchWithTimeout(
-        endpoint,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body,
-        },
-        45000
-      );
-      if (response.ok || (response.status !== 503 && response.status !== 429)) {
-        break;
-      }
-      await new Promise((r) => setTimeout(r, 1500));
-    }
-
-    if (!response || !response.ok) {
-      const msg = response ? await extractErrorMessage(response) : 'No response';
-      throw new Error(msg);
+    if (!response.ok) {
+      throw new Error(await extractErrorMessage(response));
     }
 
     const data = await response.json();
     const rawText: string | undefined = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) {
-      throw new Error('Empty response from Gemini. Please try again or switch model.');
-    }
+    if (!rawText) throw new Error('Empty response from Gemini');
 
     const chapters = parseChaptersJson(rawText, context.totalPages, mode);
     const meta = data?.usageMetadata || {};
     const inputTokens = Number(meta.promptTokenCount) || 0;
     const outputTokens = Number(meta.candidatesTokenCount) || 0;
-    const totalTokens = Number(meta.totalTokenCount) || inputTokens + outputTokens;
-
     return {
       chapters,
-      usage: {
-        provider,
-        model,
-        inputTokens,
-        outputTokens,
-        totalTokens,
-        durationMs: Math.round(performance.now() - startedAt),
-        chaptersFound: chapters.length,
-        timestamp: Date.now(),
-      },
+      inputTokens,
+      outputTokens,
+      totalTokens: Number(meta.totalTokenCount) || inputTokens + outputTokens,
     };
   }
 
-  // OpenAI-compatible open-source providers (Groq / OpenRouter)
+  // OpenAI-compatible providers (Groq, Cerebras, OpenRouter, Mistral, Custom)
   if (context.isLikelyScanned) {
-    throw new Error(
-      'This PDF is scanned (image-only). Please use Google Gemini (multimodal Vision) or run OCR first.'
-    );
+    throw new Error('Scanned PDF requires multimodal Vision (Google Gemini)');
   }
 
-  const baseUrl =
-    provider === 'groq'
-      ? 'https://api.groq.com/openai/v1/chat/completions'
-      : 'https://openrouter.ai/api/v1/chat/completions';
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${trimmedKey}`,
-  };
+  const endpoint = resolveOpenAiEndpoint(provider, cred.baseUrl);
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (trimmedKey) headers.Authorization = `Bearer ${trimmedKey}`;
   if (provider === 'openrouter') {
     headers['HTTP-Referer'] = window.location.origin;
     headers['X-Title'] = 'NotebookLM Book Splitter';
   }
 
   const response = await fetchWithTimeout(
-    baseUrl,
+    endpoint,
     {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        model,
+        model: cred.model,
         temperature: 0.1,
         response_format: { type: 'json_object' },
         messages: [
@@ -389,7 +406,7 @@ export async function detectChaptersWithAi(params: {
         ],
       }),
     },
-    45000
+    22000
   );
 
   if (!response.ok) {
@@ -398,27 +415,107 @@ export async function detectChaptersWithAi(params: {
 
   const data = await response.json();
   const rawText: string | undefined = data?.choices?.[0]?.message?.content;
-  if (!rawText) {
-    throw new Error('Empty response from model.');
-  }
+  if (!rawText) throw new Error(`Empty response from ${provider}`);
 
   const chapters = parseChaptersJson(rawText, context.totalPages, mode);
   const usageObj = data?.usage || {};
   const inputTokens = Number(usageObj.prompt_tokens) || 0;
   const outputTokens = Number(usageObj.completion_tokens) || 0;
-  const totalTokens = Number(usageObj.total_tokens) || inputTokens + outputTokens;
-
   return {
     chapters,
-    usage: {
-      provider,
-      model,
-      inputTokens,
-      outputTokens,
-      totalTokens,
-      durationMs: Math.round(performance.now() - startedAt),
-      chaptersFound: chapters.length,
-      timestamp: Date.now(),
-    },
+    inputTokens,
+    outputTokens,
+    totalTokens: Number(usageObj.total_tokens) || inputTokens + outputTokens,
   };
+}
+
+export interface AiDetectionResult {
+  chapters: ChapterItem[];
+  usage: AiUsageReport;
+}
+
+/**
+ * Smart Multi-Provider Auto-Failover Engine:
+ * Tries the primary provider first, then automatically falls back across every
+ * other configured provider (ordered fastest-first) until one succeeds!
+ */
+export async function detectChaptersWithAutoFallback(params: {
+  primaryProvider: AiProvider;
+  configs: ProviderConfigMap;
+  healthMap: Partial<Record<AiProvider, ProviderHealth>>;
+  mode: GeminiSplitMode;
+  context: GeminiBookContext;
+  onAttempt?: (provider: AiProvider, model: string, attemptIndex: number, totalCandidates: number) => void;
+}): Promise<AiDetectionResult> {
+  const { primaryProvider, configs, healthMap, mode, context, onAttempt } = params;
+
+  const configured = ALL_PROVIDERS.filter((p) => {
+    const c = configs[p];
+    if (p === 'custom') return Boolean(c.baseUrl?.trim());
+    return Boolean(c.apiKey.trim());
+  });
+
+  if (configured.length === 0) {
+    throw new Error('No AI provider API key is configured.');
+  }
+
+  const ordered: AiProvider[] = [
+    ...(configured.includes(primaryProvider) ? [primaryProvider] : []),
+    ...configured
+      .filter((p) => p !== primaryProvider)
+      .sort((a, b) => {
+        const ha = healthMap[a];
+        const hb = healthMap[b];
+        if (ha?.ok && !hb?.ok) return -1;
+        if (!ha?.ok && hb?.ok) return 1;
+        return (ha?.latencyMs ?? 99999) - (hb?.latencyMs ?? 99999);
+      }),
+  ];
+
+  // If the PDF is scanned, prioritize Gemini first because it supports Vision
+  if (context.isLikelyScanned && ordered.includes('gemini')) {
+    const idx = ordered.indexOf('gemini');
+    ordered.splice(idx, 1);
+    ordered.unshift('gemini');
+  }
+
+  const fallbackTrail: string[] = [];
+  const errors: string[] = [];
+  const overallStart = performance.now();
+
+  for (let i = 0; i < ordered.length; i++) {
+    const p = ordered[i];
+    const cred = configs[p];
+    onAttempt?.(p, cred.model, i + 1, ordered.length);
+
+    try {
+      const result = await runSingleProvider({
+        provider: p,
+        cred,
+        mode,
+        context,
+      });
+
+      return {
+        chapters: result.chapters,
+        usage: {
+          provider: p,
+          model: cred.model,
+          inputTokens: result.inputTokens,
+          outputTokens: result.outputTokens,
+          totalTokens: result.totalTokens,
+          durationMs: Math.round(performance.now() - overallStart),
+          chaptersFound: result.chapters.length,
+          fallbackTrail,
+          timestamp: Date.now(),
+        },
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      fallbackTrail.push(`${p}: ${msg}`);
+      errors.push(`${p.toUpperCase()} (${cred.model}): ${msg}`);
+    }
+  }
+
+  throw new Error(errors.join(' | '));
 }

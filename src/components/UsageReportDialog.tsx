@@ -137,6 +137,18 @@ export function UsageReportDialog({
                   ? `مجموع این تحلیل: ${fmt(lastReport.totalTokens)} توکن (در پلن رایگان کاملاً ناچیز و رایگان)`
                   : `Total for this run: ${fmt(lastReport.totalTokens)} tokens (well within free tier)`}
               </p>
+
+              {lastReport.fallbackTrail.length > 0 && (
+                <div className="banner banner-info" style={{ marginBlockStart: '0.4rem' }}>
+                  <div className="banner-content">
+                    <span>
+                      {lang === 'fa'
+                        ? `فالبک هوشمند فعال شد: پس از خطا در (${lastReport.fallbackTrail.join(' / ')})، خودکار با ${lastReport.provider.toUpperCase()} انجام شد.`
+                        : `Auto-failover triggered: skipped (${lastReport.fallbackTrail.join(' / ')}) and succeeded with ${lastReport.provider.toUpperCase()}.`}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           </>
         )}

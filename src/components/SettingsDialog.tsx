@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   AlertCircle,
   CheckCircle2,
   ExternalLink,
@@ -15,74 +16,105 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import type { AiProvider, GeminiModel, Language, RemoteGeminiModel, ThemePreference } from '../types';
+import type {
+  AiProvider,
+  Language,
+  ProviderConfigMap,
+  ProviderHealth,
+  RemoteGeminiModel,
+  ThemePreference,
+} from '../types';
 import { translations } from '../i18n';
 import {
-  DEFAULT_MODELS,
+  ALL_PROVIDERS,
+  checkProviderHealth,
+  DEFAULT_PROVIDER_CONFIGS,
   fetchAvailableGeminiModels,
-  testAiConnection,
 } from '../lib/geminiService';
 
 interface SettingsDialogProps {
   open: boolean;
   onClose: () => void;
   lang: Language;
-  provider: AiProvider;
-  apiKey: string;
-  model: GeminiModel;
+  primaryProvider: AiProvider;
+  configs: ProviderConfigMap;
+  healthMap: Partial<Record<AiProvider, ProviderHealth>>;
+  onUpdateHealth: (next: Partial<Record<AiProvider, ProviderHealth>>) => void;
   theme: ThemePreference;
   onSave: (next: {
-    provider: AiProvider;
-    apiKey: string;
-    model: GeminiModel;
+    primaryProvider: AiProvider;
+    configs: ProviderConfigMap;
     theme: ThemePreference;
   }) => void;
 }
 
 const PROVIDER_MODELS: Record<AiProvider, Array<{ id: string; label: Record<Language, string> }>> = {
-  gemini: [
-    {
-      id: 'gemini-3.8-flash',
-      label: {
-        fa: 'Gemini 3.8 Flash — پیشنهادی (سریع، دقیق و پشتیبانی از کتاب اسکن‌شده)',
-        en: 'Gemini 3.8 Flash — Recommended (Fast, accurate & scanned PDF Vision)',
-      },
-    },
-    {
-      id: 'gemini-3.8-flash-lite',
-      label: {
-        fa: 'Gemini 3.8 Flash-Lite — فوق‌سریع و سبک',
-        en: 'Gemini 3.8 Flash-Lite — Ultra-fast & lightweight',
-      },
-    },
-    {
-      id: 'gemini-3.8-pro',
-      label: {
-        fa: 'Gemini 3.8 Pro — حرفه‌ای (بالاترین دقت)',
-        en: 'Gemini 3.8 Pro — Highest reasoning accuracy',
-      },
-    },
-  ],
   groq: [
     {
       id: 'llama-3.3-70b-versatile',
       label: {
-        fa: 'Llama 3.3 70B (متن‌باز رایگان — فوق‌سریع و بسیار دقیق)',
-        en: 'Llama 3.3 70B (Free Open-Source — Ultra-fast & very accurate)',
+        fa: 'Llama 3.3 70B (رایگان • فوق‌سریع و دقیق)',
+        en: 'Llama 3.3 70B (Free • Ultra-fast & accurate)',
       },
     },
     {
       id: 'qwen/qwen3-32b',
       label: {
-        fa: 'Qwen 3 32B (متن‌باز رایگان — عالی برای فارسی و انگلیسی)',
-        en: 'Qwen 3 32B (Free Open-Source — Great for Persian & English)',
+        fa: 'Qwen 3 32B (رایگان • عالی برای فارسی)',
+        en: 'Qwen 3 32B (Free • Strong Persian & English)',
       },
     },
     {
       id: 'llama-3.1-8b-instant',
       label: {
-        fa: 'Llama 3.1 8B Instant (متن‌باز رایگان — بسیار سبک)',
-        en: 'Llama 3.1 8B Instant (Free Open-Source — Instant speed)',
+        fa: 'Llama 3.1 8B Instant (فوق‌سریع و سبک)',
+        en: 'Llama 3.1 8B Instant (Instant & light)',
+      },
+    },
+  ],
+  cerebras: [
+    {
+      id: 'llama-3.3-70b',
+      label: {
+        fa: 'Llama 3.3 70B (۱ میلیون توکن رایگان روزانه)',
+        en: 'Llama 3.3 70B (1M free tokens/day)',
+      },
+    },
+    {
+      id: 'qwen-3-32b',
+      label: {
+        fa: 'Qwen 3 32B (فوق‌سریع • عالی برای فارسی)',
+        en: 'Qwen 3 32B (Blazing fast • Great for Persian)',
+      },
+    },
+    {
+      id: 'llama3.1-8b',
+      label: {
+        fa: 'Llama 3.1 8B (سریع‌ترین پاسخ‌دهی)',
+        en: 'Llama 3.1 8B (Fastest throughput)',
+      },
+    },
+  ],
+  gemini: [
+    {
+      id: 'gemini-3.8-flash',
+      label: {
+        fa: 'Gemini 3.8 Flash — پیشنهادی (سریع + Vision کتاب اسکن‌شده)',
+        en: 'Gemini 3.8 Flash — Recommended (Fast + Scanned PDF Vision)',
+      },
+    },
+    {
+      id: 'gemini-3.8-flash-lite',
+      label: {
+        fa: 'Gemini 3.8 Flash-Lite — سبک و پرسرعت',
+        en: 'Gemini 3.8 Flash-Lite — Ultra-fast',
+      },
+    },
+    {
+      id: 'gemini-3.8-pro',
+      label: {
+        fa: 'Gemini 3.8 Pro — حرفه‌ای',
+        en: 'Gemini 3.8 Pro — Pro Reasoning',
       },
     },
   ],
@@ -90,122 +122,170 @@ const PROVIDER_MODELS: Record<AiProvider, Array<{ id: string; label: Record<Lang
     {
       id: 'meta-llama/llama-3.3-70b-instruct:free',
       label: {
-        fa: 'Llama 3.3 70B Free (متن‌باز رایگان OpenRouter)',
-        en: 'Llama 3.3 70B Free (OpenRouter Open-Source)',
+        fa: 'Llama 3.3 70B Free (متن‌باز رایگان)',
+        en: 'Llama 3.3 70B Free (Open-Source)',
       },
     },
     {
       id: 'qwen/qwen3-235b-a22b:free',
       label: {
-        fa: 'Qwen 3 235B Free (متن‌باز رایگان — عالی برای فارسی)',
-        en: 'Qwen 3 235B Free (Open-Source — Strong Persian & English)',
+        fa: 'Qwen 3 235B Free (عالی برای فارسی)',
+        en: 'Qwen 3 235B Free (Great for Persian)',
       },
     },
     {
       id: 'deepseek/deepseek-r1:free',
       label: {
-        fa: 'DeepSeek R1 Free (متن‌باز رایگان OpenRouter)',
-        en: 'DeepSeek R1 Free (OpenRouter Open-Source)',
+        fa: 'DeepSeek R1 Free (رایگان)',
+        en: 'DeepSeek R1 Free',
       },
     },
   ],
+  mistral: [
+    {
+      id: 'mistral-small-latest',
+      label: {
+        fa: 'Mistral Small (پلن رایگان Experiment)',
+        en: 'Mistral Small (Free Experiment Tier)',
+      },
+    },
+    {
+      id: 'open-mistral-nemo',
+      label: {
+        fa: 'Mistral Nemo (متن‌باز سریع)',
+        en: 'Mistral Nemo (Fast Open-Source)',
+      },
+    },
+  ],
+  custom: [],
 };
 
-const PROVIDER_INFO: Record<
+const PROVIDER_META: Record<
   AiProvider,
   {
-    name: Record<Language, string>;
+    shortName: string;
+    tag: Record<Language, string>;
     url: string;
     keyPlaceholder: string;
     btnLabel: Record<Language, string>;
     note: Record<Language, string>;
   }
 > = {
-  gemini: {
-    name: { fa: 'Google Gemini', en: 'Google Gemini' },
-    url: 'https://aistudio.google.com/apikey',
-    keyPlaceholder: 'AIzaSy... or AQ....',
-    btnLabel: {
-      fa: 'دریافت کلید رایگان از Google AI Studio',
-      en: 'Get Free Key from Google AI Studio',
-    },
-    note: {
-      fa: 'بهترین گزینه برای کتاب‌های اسکن‌شده (دارای Gemini Vision). بدون نیاز به کارت بانکی.',
-      en: 'Best for scanned PDFs (multimodal Vision). Free tier requires no credit card.',
-    },
-  },
   groq: {
-    name: { fa: 'Groq (متن‌باز رایگان)', en: 'Groq (Free Open-Source)' },
+    shortName: 'Groq',
+    tag: { fa: 'فوق‌سریع • رایگان', en: 'Ultra-Fast • Free' },
     url: 'https://console.groq.com/keys',
     keyPlaceholder: 'gsk_...',
-    btnLabel: {
-      fa: 'دریافت کلید رایگان از Groq Console',
-      en: 'Get Free Key from Groq Console',
-    },
+    btnLabel: { fa: 'دریافت کلید رایگان Groq', en: 'Get Free Groq Key' },
     note: {
-      fa: 'مدل‌های متن‌باز رایگان (Llama 3.3 / Qwen) با سرعت فوق‌العاده بالا (۲ ثانیه برای کل کتاب!).',
-      en: 'Free open-source models (Llama 3.3 / Qwen) at blazing speed (~2 seconds per book!).',
+      fa: 'سریع‌ترین پردازش (~۱ تا ۲ ثانیه برای کل کتاب) با مدل‌های متن‌باز رایگان Llama 3.3 و Qwen 3.',
+      en: 'Blazing-fast (~1–2s per book) with free open-source Llama 3.3 & Qwen 3 models.',
+    },
+  },
+  cerebras: {
+    shortName: 'Cerebras',
+    tag: { fa: '۱M توکن رایگان/روز', en: '1M Free Tokens/Day' },
+    url: 'https://cloud.cerebras.ai',
+    keyPlaceholder: 'csk-...',
+    btnLabel: { fa: 'دریافت کلید رایگان Cerebras', en: 'Get Free Cerebras Key' },
+    note: {
+      fa: 'سهمیه رایگان روزانه ۱ میلیون توکن! یکی از بهترین سرویس‌ها برای فالبک و پردازش سریع.',
+      en: '1 million free tokens every day! Ideal primary or failover engine.',
+    },
+  },
+  gemini: {
+    shortName: 'Google Gemini',
+    tag: { fa: 'کتاب اسکن‌شده (Vision)', en: 'Scanned PDF Vision' },
+    url: 'https://aistudio.google.com/apikey',
+    keyPlaceholder: 'AIzaSy... / AQ....',
+    btnLabel: { fa: 'دریافت کلید Google AI Studio', en: 'Get Google AI Studio Key' },
+    note: {
+      fa: 'پشتیبانی از خواندن تصویری کتاب‌های اسکن‌شده (Gemini Vision). بدون نیاز به کارت بانکی.',
+      en: 'Supports multimodal Vision for scanned PDFs. Free tier requires no credit card.',
     },
   },
   openrouter: {
-    name: { fa: 'OpenRouter (متن‌باز رایگان)', en: 'OpenRouter (Free Open-Source)' },
+    shortName: 'OpenRouter',
+    tag: { fa: 'مدل‌های :free رایگان', en: 'Free :free Models' },
     url: 'https://openrouter.ai/keys',
     keyPlaceholder: 'sk-or-v1-...',
-    btnLabel: {
-      fa: 'دریافت کلید رایگان از OpenRouter',
-      en: 'Get Free Key from OpenRouter',
-    },
+    btnLabel: { fa: 'دریافت کلید رایگان OpenRouter', en: 'Get Free OpenRouter Key' },
     note: {
-      fa: 'دسترسی رایگان به مدل‌های متن‌باز قدرتمند (:free) مثل Llama 3.3، Qwen و DeepSeek.',
-      en: 'Free access to top open-source (:free) models like Llama 3.3, Qwen, and DeepSeek.',
+      fa: 'دسترسی رایگان به مدل‌های متن‌باز :free مثل Qwen 3 235B، Llama 3.3 و DeepSeek R1.',
+      en: 'Free gateway to :free open-source models like Qwen 3 235B, Llama 3.3 & DeepSeek.',
+    },
+  },
+  mistral: {
+    shortName: 'Mistral AI',
+    tag: { fa: 'پلن رایگان اروپایی', en: 'Free Experiment Tier' },
+    url: 'https://console.mistral.ai/api-keys',
+    keyPlaceholder: '...',
+    btnLabel: { fa: 'دریافت کلید رایگان Mistral', en: 'Get Free Mistral Key' },
+    note: {
+      fa: 'سرویس اروپایی با پلن آزمایشی رایگان و دقت بالا در استخراج ساختار کتاب.',
+      en: 'European AI provider with free Experiment tier and clean JSON extraction.',
+    },
+  },
+  custom: {
+    shortName: 'Custom / FreeLLMAPI',
+    tag: { fa: 'freellmapi / Ollama', en: 'freellmapi / Ollama' },
+    url: 'https://github.com/tashfeenahmed/freellmapi',
+    keyPlaceholder: 'Optional API key...',
+    btnLabel: { fa: 'مشاهده پروژه FreeLLMAPI', en: 'View FreeLLMAPI on GitHub' },
+    note: {
+      fa: 'اتصال به روتر FreeLLMAPI (که در گیت‌هاب خودتان استار کرده‌اید)، Ollama یا هر سرور سازگار با OpenAI.',
+      en: 'Connect to FreeLLMAPI router, local Ollama, LM Studio, or any OpenAI-compatible /v1 endpoint.',
     },
   },
 };
+
+function cloneConfigs(src: ProviderConfigMap): ProviderConfigMap {
+  return {
+    groq: { ...src.groq },
+    cerebras: { ...src.cerebras },
+    gemini: { ...src.gemini },
+    openrouter: { ...src.openrouter },
+    mistral: { ...src.mistral },
+    custom: { ...src.custom },
+  };
+}
 
 export function SettingsDialog({
   open,
   onClose,
   lang,
-  provider,
-  apiKey,
-  model,
+  primaryProvider,
+  configs,
+  healthMap,
+  onUpdateHealth,
   theme,
   onSave,
 }: SettingsDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [draftProvider, setDraftProvider] = useState<AiProvider>(provider);
-  const [draftKey, setDraftKey] = useState(apiKey);
-  const [draftModel, setDraftModel] = useState<GeminiModel>(model);
+  const [draftProvider, setDraftProvider] = useState<AiProvider>(primaryProvider);
+  const [draftConfigs, setDraftConfigs] = useState<ProviderConfigMap>(() => cloneConfigs(configs));
   const [draftTheme, setDraftTheme] = useState<ThemePreference>(theme);
-  const [liveModels, setLiveModels] = useState<RemoteGeminiModel[]>([]);
+  const [liveGeminiModels, setLiveGeminiModels] = useState<RemoteGeminiModel[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
   const [showKey, setShowKey] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<{ ok: boolean; error?: string; usedModel?: string } | null>(
-    null
-  );
+  const [testingOne, setTestingOne] = useState(false);
+  const [checkingAll, setCheckingAll] = useState(false);
   const t = translations[lang];
 
   useEffect(() => {
     if (open) {
-      setDraftProvider(provider);
-      setDraftKey(apiKey);
-      setDraftModel(model);
+      setDraftProvider(primaryProvider);
+      setDraftConfigs(cloneConfigs(configs));
       setDraftTheme(theme);
-      setTestResult(null);
       setShowKey(false);
     }
-  }, [open, provider, apiKey, model, theme]);
+  }, [open, primaryProvider, configs, theme]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
+    if (open && !dialog.open) dialog.showModal();
+    else if (!open && dialog.open) dialog.close();
   }, [open]);
 
   useEffect(() => {
@@ -245,26 +325,32 @@ export function SettingsDialog({
     };
   }, [onClose]);
 
-  const handleProviderChange = (nextProvider: AiProvider) => {
-    setDraftProvider(nextProvider);
-    setDraftModel(DEFAULT_MODELS[nextProvider]);
-    setLiveModels([]);
-    setTestResult(null);
+  const currentCred = draftConfigs[draftProvider];
+  const pMeta = PROVIDER_META[draftProvider];
+
+  const updateCurrentCred = (patch: Partial<{ apiKey: string; model: string; baseUrl: string }>) => {
+    setDraftConfigs((prev) => ({
+      ...prev,
+      [draftProvider]: {
+        ...prev[draftProvider],
+        ...patch,
+      },
+    }));
   };
 
-  const handleRefreshModels = async () => {
-    if (draftProvider !== 'gemini' || !draftKey.trim()) return;
+  const handleRefreshGeminiModels = async () => {
+    if (draftProvider !== 'gemini' || !currentCred.apiKey.trim()) return;
     setLoadingModels(true);
     try {
-      const models = await fetchAvailableGeminiModels(draftKey);
+      const models = await fetchAvailableGeminiModels(currentCred.apiKey);
       if (models.length > 0) {
-        setLiveModels(models);
-        if (!models.some((m) => m.id === draftModel)) {
+        setLiveGeminiModels(models);
+        if (!models.some((m) => m.id === currentCred.model)) {
           const preferred =
-            models.find((m) => m.id === DEFAULT_MODELS.gemini) ||
+            models.find((m) => m.id === DEFAULT_PROVIDER_CONFIGS.gemini.model) ||
             models.find((m) => m.id.includes('flash') && !m.id.includes('lite')) ||
             models[0];
-          if (preferred) setDraftModel(preferred.id);
+          if (preferred) updateCurrentCred({ model: preferred.id });
         }
       }
     } finally {
@@ -272,58 +358,91 @@ export function SettingsDialog({
     }
   };
 
-  const handleTestKey = async () => {
-    if (!draftKey.trim()) return;
-    setTesting(true);
-    setTestResult(null);
-
-    let activeModel = draftModel;
-    if (draftProvider === 'gemini') {
-      const models = await fetchAvailableGeminiModels(draftKey);
-      if (models.length > 0) {
-        setLiveModels(models);
-        if (!models.some((m) => m.id === activeModel)) {
-          const preferred =
-            models.find((m) => m.id === DEFAULT_MODELS.gemini) ||
-            models.find((m) => m.id.includes('flash') && !m.id.includes('lite')) ||
-            models[0];
-          if (preferred) {
-            activeModel = preferred.id;
-            setDraftModel(preferred.id);
+  const handleTestThisProvider = async () => {
+    setTestingOne(true);
+    try {
+      let credToTest = { ...currentCred };
+      if (draftProvider === 'gemini' && credToTest.apiKey.trim()) {
+        const models = await fetchAvailableGeminiModels(credToTest.apiKey);
+        if (models.length > 0) {
+          setLiveGeminiModels(models);
+          if (!models.some((m) => m.id === credToTest.model)) {
+            const preferred =
+              models.find((m) => m.id === DEFAULT_PROVIDER_CONFIGS.gemini.model) ||
+              models.find((m) => m.id.includes('flash') && !m.id.includes('lite')) ||
+              models[0];
+            if (preferred) {
+              credToTest = { ...credToTest, model: preferred.id };
+              updateCurrentCred({ model: preferred.id });
+            }
           }
         }
       }
-    }
 
-    const res = await testAiConnection({
-      provider: draftProvider,
-      apiKey: draftKey,
-      model: activeModel,
+      const res = await checkProviderHealth(draftProvider, credToTest);
+      onUpdateHealth({ ...healthMap, [draftProvider]: res });
+    } finally {
+      setTestingOne(false);
+    }
+  };
+
+  const handleCheckAllKeys = async () => {
+    const targets = ALL_PROVIDERS.filter((p) => {
+      const c = draftConfigs[p];
+      if (p === 'custom') return Boolean(c.baseUrl?.trim() && c.apiKey.trim());
+      return Boolean(c.apiKey.trim());
     });
-    setTestResult({ ...res, usedModel: activeModel });
-    setTesting(false);
+    if (targets.length === 0) return;
+
+    setCheckingAll(true);
+    try {
+      const results = await Promise.all(
+        targets.map(async (p) => ({
+          provider: p,
+          health: await checkProviderHealth(p, draftConfigs[p]),
+        }))
+      );
+      const nextHealth = { ...healthMap };
+      for (const r of results) {
+        nextHealth[r.provider] = r.health;
+      }
+      onUpdateHealth(nextHealth);
+    } finally {
+      setCheckingAll(false);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleaned = cloneConfigs(draftConfigs);
+    for (const p of ALL_PROVIDERS) {
+      cleaned[p].apiKey = cleaned[p].apiKey.trim();
+      cleaned[p].model = cleaned[p].model.trim() || DEFAULT_PROVIDER_CONFIGS[p].model;
+      if (cleaned[p].baseUrl !== undefined) {
+        cleaned[p].baseUrl = cleaned[p].baseUrl?.trim();
+      }
+    }
     onSave({
-      provider: draftProvider,
-      apiKey: draftKey.trim(),
-      model: draftModel,
+      primaryProvider: draftProvider,
+      configs: cleaned,
       theme: draftTheme,
     });
     dialogRef.current?.close();
   };
 
-  const pInfo = PROVIDER_INFO[draftProvider];
-  const staticList = PROVIDER_MODELS[draftProvider];
-  const hasLiveModels = draftProvider === 'gemini' && liveModels.length > 0;
-  const staticHasCurrent = staticList.some((m) => m.id === draftModel);
+  const configuredProviders = ALL_PROVIDERS.filter((p) =>
+    p === 'custom' ? Boolean(draftConfigs[p].baseUrl?.trim()) : Boolean(draftConfigs[p].apiKey.trim())
+  );
+
+  const activeHealth = healthMap[draftProvider];
+  const staticModels = PROVIDER_MODELS[draftProvider];
+  const hasLiveGemini = draftProvider === 'gemini' && liveGeminiModels.length > 0;
+  const staticHasCurrent = staticModels.some((m) => m.id === currentCred.model);
 
   return (
     <dialog
       ref={dialogRef}
-      className="app-dialog app-dialog-wide"
+      className="app-dialog app-dialog-xl"
       aria-labelledby="settings-dialog-title"
       {...({ closedby: 'any' } as Record<string, string>)}
     >
@@ -343,219 +462,282 @@ export function SettingsDialog({
       </div>
 
       <form onSubmit={handleSubmit} className="dialog-body">
-        {/* Provider Selector */}
+        <div className="banner banner-info">
+          <div className="banner-content">
+            <Activity size={16} aria-hidden="true" />
+            <span>
+              {lang === 'fa'
+                ? 'هر سرویس کلید مخصوص خودش را جداگانه ذخیره می‌کند! اگر بیش از ۱ کلید وارد کنید، در صورت قطعی یا شلوغی سرویس اول، برنامه خودکار سراغ سرویس بعدی می‌رود.'
+                : 'Each provider stores its own key independently! Add 2+ free keys to enable automatic instant failover whenever one provider times out or hits a rate limit.'}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-teal btn-sm"
+            disabled={configuredProviders.length === 0 || checkingAll}
+            onClick={() => void handleCheckAllKeys()}
+          >
+            {checkingAll ? (
+              <Loader2 size={14} className="spin" aria-hidden="true" />
+            ) : (
+              <Wifi size={14} aria-hidden="true" />
+            )}
+            <span>
+              {lang === 'fa'
+                ? `بررسی همه کلیدها (${configuredProviders.length})`
+                : `Check All Keys (${configuredProviders.length})`}
+            </span>
+          </button>
+        </div>
+
+        {/* 6-Provider Selector Grid */}
         <fieldset className="field-group">
           <legend className="field-label">
             {lang === 'fa'
-              ? 'سرویس هوش مصنوعی (Gemini یا مدل‌های متن‌باز رایگان)'
-              : 'AI Provider (Gemini or Free Open-Source Models)'}
+              ? 'انتخاب سرویس‌دهنده و اولویت اول (کلیک برای ویرایش کلید هر سرویس):'
+              : 'Select Primary AI Provider (click any card to configure its own key):'}
           </legend>
-          <div className="theme-options">
-            {(['gemini', 'groq', 'openrouter'] as const).map((p) => (
-              <label key={p} className={`theme-pill ${draftProvider === p ? 'is-active' : ''}`}>
-                <input
-                  type="radio"
-                  name="ai-provider"
-                  value={p}
-                  checked={draftProvider === p}
-                  onChange={() => handleProviderChange(p)}
-                />
-                <span>{PROVIDER_INFO[p].name[lang]}</span>
-              </label>
-            ))}
+          <div className="provider-grid">
+            {ALL_PROVIDERS.map((p) => {
+              const meta = PROVIDER_META[p];
+              const isConfigured =
+                p === 'custom'
+                  ? Boolean(draftConfigs[p].baseUrl?.trim() && draftConfigs[p].apiKey.trim())
+                  : Boolean(draftConfigs[p].apiKey.trim());
+              const h = healthMap[p];
+              const isSelected = draftProvider === p;
+
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  className={`provider-chip ${isSelected ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setDraftProvider(p);
+                    setShowKey(false);
+                  }}
+                >
+                  <div className="provider-chip-top">
+                    <strong>{meta.shortName}</strong>
+                    {isConfigured && (
+                      <span
+                        className={`key-dot ${
+                          h ? (h.ok ? 'is-ok' : 'is-err') : 'is-saved'
+                        }`}
+                        title={
+                          h
+                            ? h.ok
+                              ? `OK (${h.latencyMs}ms)`
+                              : h.error
+                            : lang === 'fa'
+                              ? 'کلید ذخیره شده'
+                              : 'Key saved'
+                        }
+                      />
+                    )}
+                  </div>
+                  <span className="provider-chip-tag">{meta.tag[lang]}</span>
+                </button>
+              );
+            })}
           </div>
-          <p className="field-help">{pInfo.note[lang]}</p>
+          <p className="field-help">{pMeta.note[lang]}</p>
         </fieldset>
 
-        <div className="field-group">
-          <label htmlFor="gemini-api-key" className="field-label">
-            {lang === 'fa' ? `کلید API برای ${pInfo.name.fa}` : `${pInfo.name.en} API Key`}
-          </label>
-          <div className="input-with-actions">
-            <input
-              id="gemini-api-key"
-              type={showKey ? 'text' : 'password'}
-              dir="ltr"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={pInfo.keyPlaceholder}
-              value={draftKey}
-              onChange={(e) => {
-                setDraftKey(e.target.value);
-                setTestResult(null);
-              }}
-              className="text-input"
-              autoFocus
-            />
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              aria-label={showKey ? 'Hide key' : 'Show key'}
-              onClick={() => setShowKey((s) => !s)}
-            >
-              {showKey ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={!draftKey.trim() || testing}
-              onClick={() => void handleTestKey()}
-            >
-              {testing ? (
-                <Loader2 size={14} className="spin" aria-hidden="true" />
-              ) : (
-                <Wifi size={14} aria-hidden="true" />
-              )}
-              <span>{lang === 'fa' ? 'تست اتصال' : 'Test Key'}</span>
-            </button>
+        {/* Per-Provider Credential Fields (Isolated per draftProvider!) */}
+        <div className="provider-editor-box">
+          {draftProvider === 'custom' && (
+            <div className="field-group">
+              <label htmlFor="custom-base-url" className="field-label">
+                {lang === 'fa' ? 'آدرس Base URL (مثال: FreeLLMAPI یا Ollama)' : 'Custom OpenAI-Compatible Base URL'}
+              </label>
+              <input
+                id="custom-base-url"
+                type="url"
+                dir="ltr"
+                placeholder="http://localhost:8000/v1"
+                value={currentCred.baseUrl || ''}
+                onChange={(e) => updateCurrentCred({ baseUrl: e.target.value })}
+                className="text-input"
+              />
+            </div>
+          )}
+
+          <div className="field-group">
+            <label htmlFor="provider-api-key" className="field-label">
+              {lang === 'fa'
+                ? `کلید API اختصاصی برای ${pMeta.shortName}`
+                : `${pMeta.shortName} API Key`}
+            </label>
+            <div className="input-with-actions">
+              <input
+                id="provider-api-key"
+                key={`key-input-${draftProvider}`}
+                type={showKey ? 'text' : 'password'}
+                dir="ltr"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={pMeta.keyPlaceholder}
+                value={currentCred.apiKey}
+                onChange={(e) => updateCurrentCred({ apiKey: e.target.value })}
+                className="text-input"
+              />
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                aria-label={showKey ? 'Hide key' : 'Show key'}
+                onClick={() => setShowKey((s) => !s)}
+              >
+                {showKey ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={(!currentCred.apiKey.trim() && draftProvider !== 'custom') || testingOne}
+                onClick={() => void handleTestThisProvider()}
+              >
+                {testingOne ? (
+                  <Loader2 size={14} className="spin" aria-hidden="true" />
+                ) : (
+                  <Wifi size={14} aria-hidden="true" />
+                )}
+                <span>{lang === 'fa' ? 'تست این سرویس' : 'Test This'}</span>
+              </button>
+            </div>
           </div>
 
-          {testResult && (
-            <div className={`banner ${testResult.ok ? 'banner-success' : 'banner-error'}`}>
+          <div className="field-group">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <label htmlFor="provider-model" className="field-label">
+                {lang === 'fa' ? `مدل ${pMeta.shortName}` : `${pMeta.shortName} Model`}
+              </label>
+              {draftProvider === 'gemini' && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={!currentCred.apiKey.trim() || loadingModels}
+                  onClick={() => void handleRefreshGeminiModels()}
+                >
+                  <RefreshCw size={13} className={loadingModels ? 'spin' : ''} aria-hidden="true" />
+                  <span>{lang === 'fa' ? 'دریافت مدل‌های زنده گوگل' : 'Refresh Live Models'}</span>
+                </button>
+              )}
+            </div>
+
+            {draftProvider === 'custom' ? (
+              <input
+                id="provider-model"
+                type="text"
+                dir="ltr"
+                placeholder="gpt-4o-mini / llama-3.3-70b / qwen2.5:14b"
+                value={currentCred.model}
+                onChange={(e) => updateCurrentCred({ model: e.target.value })}
+                className="text-input"
+              />
+            ) : (
+              <select
+                id="provider-model"
+                dir="ltr"
+                value={currentCred.model}
+                onChange={(e) => updateCurrentCred({ model: e.target.value })}
+                className="text-input"
+              >
+                {hasLiveGemini ? (
+                  liveGeminiModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.displayName} ({m.id})
+                    </option>
+                  ))
+                ) : (
+                  <>
+                    {!staticHasCurrent && <option value={currentCred.model}>{currentCred.model}</option>}
+                    {staticModels.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label[lang]}
+                      </option>
+                    ))}
+                  </>
+                )}
+              </select>
+            )}
+          </div>
+
+          {activeHealth && (
+            <div className={`banner ${activeHealth.ok ? 'banner-success' : 'banner-error'}`}>
               <div className="banner-content">
-                {testResult.ok ? (
+                {activeHealth.ok ? (
                   <CheckCircle2 size={16} aria-hidden="true" />
                 ) : (
                   <AlertCircle size={16} aria-hidden="true" />
                 )}
                 <span>
-                  {testResult.ok
+                  {activeHealth.ok
                     ? lang === 'fa'
-                      ? `عالی! اتصال با مدل ${testResult.usedModel} با موفقیت برقرار شد.`
-                      : `Success! Connected to ${testResult.usedModel}.`
-                    : `${lang === 'fa' ? 'خطا در اتصال: ' : 'Connection failed: '}${testResult.error}`}
+                      ? `متصل و آماده! سرعت پاسخ: ${activeHealth.latencyMs}ms${
+                          activeHealth.remainingRequests
+                            ? ` • درخواست باقی‌مانده: ${activeHealth.remainingRequests}`
+                            : ''
+                        }${
+                          activeHealth.remainingTokens
+                            ? ` • توکن باقی‌مانده: ${activeHealth.remainingTokens}`
+                            : ''
+                        }`
+                      : `Ready! Latency: ${activeHealth.latencyMs}ms${
+                          activeHealth.remainingRequests
+                            ? ` • Remaining req: ${activeHealth.remainingRequests}`
+                            : ''
+                        }${
+                          activeHealth.remainingTokens
+                            ? ` • Remaining tokens: ${activeHealth.remainingTokens}`
+                            : ''
+                        }`
+                    : `${lang === 'fa' ? 'خطا: ' : 'Error: '}${activeHealth.error}`}
                 </span>
               </div>
             </div>
           )}
 
-          <p className="field-help">
-            <ShieldCheck size={14} style={{ verticalAlign: 'middle', marginInlineEnd: 4 }} aria-hidden="true" />
-            {t.geminiKeyHelp}
-          </p>
-
-          <div className="info-box">
-            <strong className="info-box-title">
-              {lang === 'fa'
-                ? 'راهنمای سریع دریافت کلید رایگان (کمتر از ۱ دقیقه):'
-                : 'Quick Guide to Get a Free API Key (Under 1 Minute):'}
-            </strong>
-            <ol className="steps-list-numbered">
-              <li>
-                {lang === 'fa'
-                  ? 'روی دکمه زیر کلیک کنید و با حساب گوگل (Gmail) خود وارد شوید.'
-                  : 'Click the button below and sign in with your Google/GitHub account.'}
-              </li>
-              <li>
-                {lang === 'fa'
-                  ? 'روی دکمه Create API Key کلیک کرده و کلید ساخته‌شده را کپی کنید.'
-                  : 'Click "Create API Key" and copy the generated key.'}
-              </li>
-              <li>
-                {lang === 'fa'
-                  ? 'کلید را در کادر بالا بچسبانید و «تست اتصال» را بزنید. (نیاز به کارت بانکی ندارد!)'
-                  : 'Paste the key above and click "Test Key". (No credit card required!)'}
-              </li>
-            </ol>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
             <a
-              href={pInfo.url}
+              href={pMeta.url}
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-teal btn-sm"
             >
-              <span>{pInfo.btnLabel[lang]}</span>
+              <span>{pMeta.btnLabel[lang]}</span>
               <ExternalLink size={14} aria-hidden="true" />
             </a>
+            <span className="field-help">
+              <ShieldCheck size={14} style={{ verticalAlign: 'middle', marginInlineEnd: 4 }} aria-hidden="true" />
+              {lang === 'fa' ? 'فقط در مرورگر خودتان ذخیره می‌شود' : 'Stored only in your browser'}
+            </span>
+          </div>
+        </div>
 
-            <div className="provider-compare">
-              <strong>
-                {lang === 'fa'
-                  ? 'مقایسه سریع ۳ سرویس رایگان برای دریافت API Key:'
-                  : 'Quick Comparison of 3 Free API Key Providers:'}
-              </strong>
-              <ul>
-                <li>
-                  <strong>Google AI Studio (Gemini):</strong>{' '}
-                  {lang === 'fa'
-                    ? 'تنها گزینه با قابلیت خواندن تصویری کتاب‌های اسکن‌شده (Vision).'
-                    : 'Best all-rounder + Vision for scanned PDFs.'}{' '}
-                  <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">
-                    aistudio.google.com/apikey
-                  </a>
-                </li>
-                <li>
-                  <strong>Groq Console (Llama 3.3 / Qwen):</strong>{' '}
-                  {lang === 'fa'
-                    ? 'مدل‌های متن‌باز رایگان با سرعت فوق‌العاده (~۲ ثانیه) بدون نیاز به کارت بانکی.'
-                    : 'Blazing-fast (~2s) free open-source models, no credit card.'}{' '}
-                  <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">
-                    console.groq.com/keys
-                  </a>
-                </li>
-                <li>
-                  <strong>OpenRouter (:free):</strong>{' '}
-                  {lang === 'fa'
-                    ? 'دسترسی به ده‌ها مدل متن‌باز رایگان (Qwen 3، Llama 3.3، DeepSeek R1).'
-                    : 'Access dozens of :free open-source models (Qwen 3, Llama, DeepSeek).'}{' '}
-                  <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">
-                    openrouter.ai/keys
-                  </a>
-                </li>
-              </ul>
+        {/* Summary of All Checked Keys */}
+        {Object.keys(healthMap).length > 0 && (
+          <div className="info-box">
+            <strong className="info-box-title">
+              {lang === 'fa' ? 'وضعیت و سرعت سرویس‌های بررسی‌شده:' : 'Checked Providers Speed & Quota Status:'}
+            </strong>
+            <div className="health-summary-list">
+              {ALL_PROVIDERS.map((p) => {
+                const h = healthMap[p];
+                if (!h) return null;
+                return (
+                  <div key={p} className={`health-row ${h.ok ? 'is-ok' : 'is-err'}`}>
+                    <strong>{PROVIDER_META[p].shortName}</strong>
+                    <span>
+                      {h.ok
+                        ? `${h.latencyMs}ms${h.remainingRequests ? ` • ${h.remainingRequests} req left` : ''}`
+                        : h.error}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
-        </div>
-
-        <div className="field-group">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <label htmlFor="gemini-model" className="field-label">
-              {lang === 'fa' ? 'انتخاب مدل هوش مصنوعی' : 'AI Model'}
-              {hasLiveModels && (
-                <span className="field-help" style={{ marginInlineStart: 6 }}>
-                  ({liveModels.length} {lang === 'fa' ? 'مدل فعال' : 'live models'})
-                </span>
-              )}
-            </label>
-            {draftProvider === 'gemini' && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={!draftKey.trim() || loadingModels}
-                onClick={() => void handleRefreshModels()}
-              >
-                <RefreshCw size={13} className={loadingModels ? 'spin' : ''} aria-hidden="true" />
-                <span>{lang === 'fa' ? 'دریافت مدل‌های فعال گوگل' : 'Refresh Live Models'}</span>
-              </button>
-            )}
-          </div>
-          <select
-            id="gemini-model"
-            dir="ltr"
-            value={draftModel}
-            onChange={(e) => {
-              setDraftModel(e.target.value);
-              setTestResult(null);
-            }}
-            className="text-input"
-          >
-            {hasLiveModels ? (
-              liveModels.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.displayName} ({m.id})
-                </option>
-              ))
-            ) : (
-              <>
-                {!staticHasCurrent && <option value={draftModel}>{draftModel}</option>}
-                {staticList.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label[lang]}
-                  </option>
-                ))}
-              </>
-            )}
-          </select>
-        </div>
+        )}
 
         <fieldset className="field-group theme-fieldset">
           <legend className="field-label">{t.themeLabel}</legend>

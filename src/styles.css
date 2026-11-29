@@ -8,30 +8,30 @@
     color-scheme: light;
   }
 
-  /* WestJet-inspired Aviation Navy & Vibrant Teal Palette */
-  --wj-navy: #003B5C;
-  --wj-navy-deep: #00273E;
-  --wj-teal: #00A499;
-  --wj-teal-bright: #00C2B5;
-  --wj-teal-dark: #007E76;
+  /* Bright, Fresh WestJet-inspired Aviation Navy & Luminous Teal Palette */
+  --wj-navy: #004e72;
+  --wj-navy-deep: #003b5c;
+  --wj-teal: #00a99d;
+  --wj-teal-bright: #14c7ba;
+  --wj-teal-dark: #00877d;
 
-  --bg: light-dark(#f4f8fa, #09131c);
-  --surface: light-dark(#ffffff, #101e2b);
-  --surface-elevated: light-dark(#ffffff, #152636);
-  --surface-subtle: light-dark(#eaf3f6, #172a3a);
-  --border: light-dark(#d4e3ea, #21394d);
-  --border-strong: light-dark(#b8d1dc, #2d4d66);
-  --text: light-dark(#0c2233, #edf5f9);
-  --text-muted: light-dark(#4a6578, #8fa9bc);
+  --bg: light-dark(#f6fbfc, #0a1621);
+  --surface: light-dark(#ffffff, #112130);
+  --surface-elevated: light-dark(#ffffff, #16293b);
+  --surface-subtle: light-dark(#edf7f9, #182e40);
+  --border: light-dark(#d7eaef, #234056);
+  --border-strong: light-dark(#b5d5df, #325773);
+  --text: light-dark(#0b2538, #eff7fb);
+  --text-muted: light-dark(#496a7e, #94b1c4);
 
-  --accent: light-dark(#003B5C, #24c6ba);
-  --accent-hover: light-dark(#00273E, #46dad0);
-  --accent-soft: light-dark(#e3f4f3, #0e3238);
+  --accent: light-dark(#004e72, #29cfc3);
+  --accent-hover: light-dark(#003b5c, #49dfd4);
+  --accent-soft: light-dark(#e5f6f5, #0f383e);
   --accent-text: light-dark(#ffffff, #041b20);
 
-  --teal: light-dark(#008f85, #18c4b8);
-  --teal-hover: light-dark(#00746c, #37dad0);
-  --teal-soft: light-dark(#dff6f4, #0c3538);
+  --teal: light-dark(#00978d, #1ed0c3);
+  --teal-hover: light-dark(#007c73, #3be0d4);
+  --teal-soft: light-dark(#e0f8f6, #0d3a3d);
 
   --success: light-dark(#0a7a5c, #3dd6a5);
   --success-soft: light-dark(#e0f7f0, #0d3229);
@@ -72,11 +72,17 @@ html[lang="en"] {
 body {
   margin: 0;
   min-block-size: 100dvh;
-  background-image: radial-gradient(
-    circle at 85% 0%,
-    light-dark(rgb(0 164 153 / 0.09), rgb(0 164 153 / 0.12)),
-    transparent 45%
-  );
+  background-image:
+    radial-gradient(
+      circle at 85% 0%,
+      light-dark(rgb(20 199 186 / 0.14), rgb(0 169 157 / 0.14)),
+      transparent 48%
+    ),
+    radial-gradient(
+      circle at 12% 18%,
+      light-dark(rgb(0 116 166 / 0.08), rgb(0 78 114 / 0.14)),
+      transparent 42%
+    );
 }
 
 button,
@@ -158,15 +164,15 @@ select {
   gap: 1.5rem;
 }
 
-/* Hero Banner (WestJet Navy -> Teal Signature) */
+/* Hero Banner (Luminous WestJet Ocean Navy -> Vibrant Teal) */
 .hero-banner {
   position: relative;
   overflow: hidden;
   border-radius: var(--radius-lg);
   padding: 2.15rem 1.75rem;
-  background: linear-gradient(135deg, var(--wj-navy-deep) 0%, var(--wj-navy) 52%, #006c7a 100%);
+  background: linear-gradient(125deg, #004e72 0%, #008b94 52%, #12c2b4 100%);
   color: #ffffff;
-  box-shadow: var(--shadow-md);
+  box-shadow: 0 12px 34px rgb(0 139 148 / 0.22);
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -177,12 +183,12 @@ select {
 .hero-banner::after {
   content: "";
   position: absolute;
-  inset-inline-end: -80px;
-  inset-block-start: -80px;
-  inline-size: 260px;
-  block-size: 260px;
+  inset-inline-end: -70px;
+  inset-block-start: -70px;
+  inline-size: 280px;
+  block-size: 280px;
   border-radius: 999px;
-  background: radial-gradient(circle, rgb(0 194 181 / 0.32), transparent 70%);
+  background: radial-gradient(circle, rgb(255 255 255 / 0.22), transparent 68%);
   pointer-events: none;
 }
 
@@ -1231,21 +1237,21 @@ dialog::backdrop {
 /* ==================== Cross-browser fallback for older Safari/Chrome/Firefox ==================== */
 @supports not (color: light-dark(white, black)) {
   :root {
-    --bg: #f4f8fa;
+    --bg: #f6fbfc;
     --surface: #ffffff;
     --surface-elevated: #ffffff;
-    --surface-subtle: #eaf3f6;
-    --border: #d4e3ea;
-    --border-strong: #b8d1dc;
-    --text: #0c2233;
-    --text-muted: #4a6578;
-    --accent: #003B5C;
-    --accent-hover: #00273E;
-    --accent-soft: #e3f4f3;
+    --surface-subtle: #edf7f9;
+    --border: #d7eaef;
+    --border-strong: #b5d5df;
+    --text: #0b2538;
+    --text-muted: #496a7e;
+    --accent: #004e72;
+    --accent-hover: #003b5c;
+    --accent-soft: #e5f6f5;
     --accent-text: #ffffff;
-    --teal: #008f85;
-    --teal-hover: #00746c;
-    --teal-soft: #dff6f4;
+    --teal: #00978d;
+    --teal-hover: #007c73;
+    --teal-soft: #e0f8f6;
     --success: #0a7a5c;
     --success-soft: #e0f7f0;
     --warn: #b06500;
@@ -1256,21 +1262,21 @@ dialog::backdrop {
 
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #09131c;
-      --surface: #101e2b;
-      --surface-elevated: #152636;
-      --surface-subtle: #172a3a;
-      --border: #21394d;
-      --border-strong: #2d4d66;
-      --text: #edf5f9;
-      --text-muted: #8fa9bc;
-      --accent: #24c6ba;
-      --accent-hover: #46dad0;
-      --accent-soft: #0e3238;
+      --bg: #0a1621;
+      --surface: #112130;
+      --surface-elevated: #16293b;
+      --surface-subtle: #182e40;
+      --border: #234056;
+      --border-strong: #325773;
+      --text: #eff7fb;
+      --text-muted: #94b1c4;
+      --accent: #29cfc3;
+      --accent-hover: #49dfd4;
+      --accent-soft: #0f383e;
       --accent-text: #041b20;
-      --teal: #18c4b8;
-      --teal-hover: #37dad0;
-      --teal-soft: #0c3538;
+      --teal: #1ed0c3;
+      --teal-hover: #3be0d4;
+      --teal-soft: #0d3a3d;
       --success: #3dd6a5;
       --success-soft: #0d3229;
       --warn: #f5b942;
@@ -1714,4 +1720,114 @@ dialog.app-dialog-xl {
 .provider-compare a {
   color: var(--teal);
   font-weight: 600;
+}
+
+/* ==================== Multi-Provider Grid & Health Summary ==================== */
+.provider-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.55rem;
+}
+
+@media (max-width: 640px) {
+  .provider-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.provider-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: start;
+  gap: 0.2rem;
+  padding: 0.65rem 0.78rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+
+.provider-chip:hover {
+  border-color: var(--wj-teal);
+  background: var(--teal-soft);
+}
+
+.provider-chip.is-active {
+  border-color: var(--wj-teal);
+  background: linear-gradient(135deg, var(--teal-soft) 0%, var(--surface) 100%);
+  box-shadow: 0 0 0 2px rgb(0 169 157 / 0.16);
+}
+
+.provider-chip-top {
+  inline-size: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+}
+
+.provider-chip-tag {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.key-dot {
+  inline-size: 9px;
+  block-size: 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.key-dot.is-saved {
+  background: var(--wj-teal);
+}
+
+.key-dot.is-ok {
+  background: #16a34a;
+  box-shadow: 0 0 0 3px rgb(22 163 74 / 0.2);
+}
+
+.key-dot.is-err {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px rgb(197 40 40 / 0.2);
+}
+
+.provider-editor-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.health-summary-list {
+  inline-size: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.health-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.82rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 7px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.health-row.is-ok strong {
+  color: var(--success);
+}
+
+.health-row.is-err strong {
+  color: var(--danger);
 }

@@ -2,7 +2,24 @@ export type Language = 'fa' | 'en';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
-export type AiProvider = 'gemini' | 'groq' | 'openrouter';
+export type AiProvider = 'groq' | 'cerebras' | 'gemini' | 'openrouter' | 'mistral' | 'custom';
+
+export interface ProviderCredential {
+  apiKey: string;
+  model: string;
+  baseUrl?: string;
+}
+
+export type ProviderConfigMap = Record<AiProvider, ProviderCredential>;
+
+export interface ProviderHealth {
+  ok: boolean;
+  latencyMs?: number;
+  remainingRequests?: string;
+  remainingTokens?: string;
+  error?: string;
+  checkedAt: number;
+}
 
 export type NamingFormat = 'num-title' | 'chapter-title' | 'book-num-title';
 
@@ -45,6 +62,7 @@ export interface AiUsageReport {
   totalTokens: number;
   durationMs: number;
   chaptersFound: number;
+  fallbackTrail: string[];
   timestamp: number;
 }
 
@@ -67,4 +85,3 @@ export interface LibraryFolder {
   id: string;
   name: string;
 }
-
