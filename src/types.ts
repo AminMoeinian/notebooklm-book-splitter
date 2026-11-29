@@ -36,3 +36,35 @@ export interface ExportProgress {
   total: number;
   currentTitle: string;
 }
+
+export interface AiUsageReport {
+  provider: AiProvider;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  durationMs: number;
+  chaptersFound: number;
+  timestamp: number;
+}
+
+export interface CumulativeUsageStats {
+  totalRequests: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+}
+
+export interface SavedBookEntry {
+  id: string;
+  fileName: string;
+  pageCount: number;
+  folderId: string;
+  chapters: ChapterItem[];
+  savedAt: number;
+}
+
+export interface LibraryFolder {
+  id: string;
+  name: string;
+}
+

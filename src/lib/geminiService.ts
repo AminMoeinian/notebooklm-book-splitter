@@ -1,4 +1,4 @@
-import type { AiProvider, ChapterItem, GeminiModel, RemoteGeminiModel } from '../types';
+import type { AiProvider, AiUsageReport, ChapterItem, GeminiModel, RemoteGeminiModel } from '../types';
 import { createChapterId, type GeminiBookContext } from './pdfAnalyzer';
 
 export type GeminiSplitMode = 'ai-chapters' | 'ai-topics';
@@ -231,19 +231,25 @@ function parseChaptersJson(rawText: string, totalPages: number, mode: GeminiSpli
     .sort((a, b) => a.startPage - b.startPage);
 }
 
+export interface AiDetectionResult {
+  chapters: ChapterItem[];
+  usage: AiUsageReport;
+}
+
 export async function detectChaptersWithAi(params: {
   provider: AiProvider;
   apiKey: string;
   model: GeminiModel;
   mode: GeminiSplitMode;
   context: GeminiBookContext;
-}): Promise<ChapterItem[]> {
+}): Promise<AiDetectionResult> {
   const { provider, apiKey, model, mode, context } = params;
   const trimmedKey = apiKey.trim();
   if (!trimmedKey) {
     throw new Error('Missing API key.');
   }
 
+  const startedAt = performance.now();
   const systemInstruction = buildSystemPrompt(context.totalPages, mode);
 
   if (provider === 'gemini') {
@@ -326,7 +332,25 @@ export async function detectChaptersWithAi(params: {
       throw new Error('Empty response from Gemini. Please try again or switch model.');
     }
 
-    return parseChaptersJson(rawText, context.totalPages, mode);
+    const chapters = parseChaptersJson(rawText, context.totalPages, mode);
+    const meta = data?.usageMetadata || {};
+    const inputTokens = Number(meta.promptTokenCount) || 0;
+    const outputTokens = Number(meta.candidatesTokenCount) || 0;
+    const totalTokens = Number(meta.totalTokenCount) || inputTokens + outputTokens;
+
+    return {
+      chapters,
+      usage: {
+        provider,
+        model,
+        inputTokens,
+        outputTokens,
+        totalTokens,
+        durationMs: Math.round(performance.now() - startedAt),
+        chaptersFound: chapters.length,
+        timestamp: Date.now(),
+      },
+    };
   }
 
   // OpenAI-compatible open-source providers (Groq / OpenRouter)
@@ -378,5 +402,23 @@ export async function detectChaptersWithAi(params: {
     throw new Error('Empty response from model.');
   }
 
-  return parseChaptersJson(rawText, context.totalPages, mode);
+  const chapters = parseChaptersJson(rawText, context.totalPages, mode);
+  const usageObj = data?.usage || {};
+  const inputTokens = Number(usageObj.prompt_tokens) || 0;
+  const outputTokens = Number(usageObj.completion_tokens) || 0;
+  const totalTokens = Number(usageObj.total_tokens) || inputTokens + outputTokens;
+
+  return {
+    chapters,
+    usage: {
+      provider,
+      model,
+      inputTokens,
+      outputTokens,
+      totalTokens,
+      durationMs: Math.round(performance.now() - startedAt),
+      chaptersFound: chapters.length,
+      timestamp: Date.now(),
+    },
+  };
 }

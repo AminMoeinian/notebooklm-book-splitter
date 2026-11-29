@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
+  BookMarked,
   BookOpen,
   BookOpenCheck,
   Check,
@@ -13,6 +15,7 @@ import {
   Loader2,
   PlayCircle,
   Plus,
+  Save,
   Scissors,
   Settings,
   ShieldCheck,
@@ -21,12 +24,16 @@ import {
 } from 'lucide-react';
 import type {
   AiProvider,
+  AiUsageReport,
   ChapterItem,
+  CumulativeUsageStats,
   ExportProgress,
   GeminiModel,
   Language,
+  LibraryFolder,
   NamingFormat,
   PdfMeta,
+  SavedBookEntry,
   ThemePreference,
 } from './types';
 import { translations } from './i18n';
@@ -45,12 +52,17 @@ import { generateSampleBookPdf } from './lib/samplePdf';
 import { ChapterTable } from './components/ChapterTable';
 import { SettingsDialog } from './components/SettingsDialog';
 import { PromptsDialog } from './components/PromptsDialog';
+import { LibraryDialog } from './components/LibraryDialog';
+import { UsageReportDialog } from './components/UsageReportDialog';
 
 const STORAGE_LANG = 'nlm_splitter_lang';
 const STORAGE_PROVIDER = 'nlm_splitter_ai_provider';
 const STORAGE_KEY = 'nlm_splitter_gemini_key';
 const STORAGE_MODEL = 'nlm_splitter_gemini_model';
 const STORAGE_SCHEME = 'color-scheme';
+const STORAGE_USAGE = 'nlm_splitter_usage_stats';
+const STORAGE_FOLDERS = 'nlm_splitter_folders';
+const STORAGE_LIBRARY = 'nlm_splitter_saved_books';
 
 function applyColorScheme(pref: ThemePreference): void {
   const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
@@ -126,6 +138,51 @@ export function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [promptsOpen, setPromptsOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
+
+  const [lastUsageReport, setLastUsageReport] = useState<AiUsageReport | null>(null);
+  const [cumulativeUsage, setCumulativeUsage] = useState<CumulativeUsageStats>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_USAGE);
+      if (raw) return JSON.parse(raw) as CumulativeUsageStats;
+    } catch {
+      // Ignore
+    }
+    return { totalRequests: 0, totalInputTokens: 0, totalOutputTokens: 0 };
+  });
+
+  const [folders, setFolders] = useState<LibraryFolder[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_FOLDERS);
+      if (raw) {
+        const parsed = JSON.parse(raw) as LibraryFolder[];
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // Ignore
+    }
+    return [
+      { id: 'folder-courses', name: 'تدریس و دانشگاه / Courses' },
+      { id: 'folder-research', name: 'پژوهش و پایان‌نامه / Research' },
+      { id: 'folder-free', name: 'مطالعه آزاد / Free Study' },
+    ];
+  });
+
+  const [savedBooks, setSavedBooks] = useState<SavedBookEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_LIBRARY);
+      if (raw) return JSON.parse(raw) as SavedBookEntry[];
+    } catch {
+      // Ignore
+    }
+    return [];
+  });
+
+  const [saveFolderId, setSaveFolderId] = useState<string>('folder-courses');
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [processingStage, setProcessingStage] = useState<1 | 2 | 3>(1);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const [pdfMeta, setPdfMeta] = useState<PdfMeta | null>(null);
   const [chapters, setChapters] = useState<ChapterItem[]>([]);
@@ -168,6 +225,83 @@ export function App() {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
+
+  useEffect(() => {
+    if (!aiStatus) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const start = Date.now();
+    const timer = setInterval(() => {
+      setElapsedSeconds((Date.now() - start) / 1000);
+    }, 200);
+    return () => clearInterval(timer);
+  }, [aiStatus]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_FOLDERS, JSON.stringify(folders));
+    } catch {
+      // Ignore
+    }
+  }, [folders]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_LIBRARY, JSON.stringify(savedBooks));
+    } catch {
+      // Ignore
+    }
+  }, [savedBooks]);
+
+  const handleCreateFolder = (name: string) => {
+    const next: LibraryFolder = { id: `folder-${Date.now()}`, name };
+    setFolders((prev) => [...prev, next]);
+    setSaveFolderId(next.id);
+  };
+
+  const handleDeleteFolder = (id: string) => {
+    setFolders((prev) => {
+      const remaining = prev.filter((f) => f.id !== id);
+      if (remaining.length === 0) return prev;
+      if (saveFolderId === id) setSaveFolderId(remaining[0].id);
+      return remaining;
+    });
+  };
+
+  const handleSaveToLibrary = () => {
+    if (!pdfMeta || chapters.length === 0) return;
+    const entry: SavedBookEntry = {
+      id: `book-${Date.now()}`,
+      fileName: pdfMeta.fileName,
+      pageCount: pdfMeta.pageCount,
+      folderId: folders.some((f) => f.id === saveFolderId) ? saveFolderId : folders[0].id,
+      chapters: chapters.map((c) => ({ ...c })),
+      savedAt: Date.now(),
+    };
+    setSavedBooks((prev) => [entry, ...prev.filter((b) => b.fileName !== entry.fileName)]);
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 2500);
+  };
+
+  const handleApplySavedChapters = (entry: SavedBookEntry) => {
+    setChapters(entry.chapters.map((c) => ({ ...c, id: createChapterId() })));
+  };
+
+  const handleDeleteSavedBook = (id: string) => {
+    setSavedBooks((prev) => prev.filter((b) => b.id !== id));
+  };
+
+  const handleResetUsageStats = () => {
+    const empty: CumulativeUsageStats = { totalRequests: 0, totalInputTokens: 0, totalOutputTokens: 0 };
+    setCumulativeUsage(empty);
+    setLastUsageReport(null);
+    try {
+      localStorage.setItem(STORAGE_USAGE, JSON.stringify(empty));
+    } catch {
+      // Ignore
+    }
+  };
 
   const handleSaveSettings = useCallback(
     (next: { provider: AiProvider; apiKey: string; model: GeminiModel; theme: ThemePreference }) => {
@@ -311,21 +445,51 @@ export function App() {
 
     setErrorMsg(null);
     setExportDone(false);
-    setAiStatus(t.aiAnalyzing);
+    setProcessingStage(1);
+    setAiStatus(
+      lang === 'fa'
+        ? 'مرحله ۱ از ۳: در حال استخراج فهرست و ساختار صفحات کتاب...'
+        : 'Step 1 of 3: Extracting Table of Contents & page structure...'
+    );
 
     try {
       const ctx = await extractContextForGemini(pdfDocRef.current);
+      setProcessingStage(2);
       if (ctx.isLikelyScanned) {
         setAiStatus(t.aiAnalyzingScanned);
+      } else {
+        setAiStatus(
+          lang === 'fa'
+            ? `مرحله ۲ از ۳: در حال تحلیل با ${model} (${provider.toUpperCase()})...`
+            : `Step 2 of 3: Analyzing structure with ${model} (${provider.toUpperCase()})...`
+        );
       }
-      const detected = await detectChaptersWithAi({
+
+      const result = await detectChaptersWithAi({
         provider,
         apiKey,
         model,
         mode,
         context: ctx,
       });
-      setChapters(detected);
+
+      setProcessingStage(3);
+      setChapters(result.chapters);
+      setLastUsageReport(result.usage);
+      setCumulativeUsage((prev) => {
+        const next: CumulativeUsageStats = {
+          totalRequests: prev.totalRequests + 1,
+          totalInputTokens: prev.totalInputTokens + result.usage.inputTokens,
+          totalOutputTokens: prev.totalOutputTokens + result.usage.outputTokens,
+        };
+        try {
+          localStorage.setItem(STORAGE_USAGE, JSON.stringify(next));
+        } catch {
+          // Ignore
+        }
+        return next;
+      });
+      setUsageOpen(true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setErrorMsg(`${t.aiErrorPrefix}${msg}`);
@@ -513,11 +677,34 @@ export function App() {
             <button
               type="button"
               className="btn btn-secondary btn-sm"
+              onClick={() => setLibraryOpen(true)}
+            >
+              <BookMarked size={15} aria-hidden="true" />
+              <span>
+                {lang === 'fa' ? 'کتابخانه من' : 'Library'}
+                {savedBooks.length > 0 ? ` (${savedBooks.length})` : ''}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
               onClick={() => setPromptsOpen(true)}
             >
               <BookOpenCheck size={15} aria-hidden="true" />
               <span>{t.promptsBtn}</span>
             </button>
+
+            {cumulativeUsage.totalRequests > 0 && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setUsageOpen(true)}
+              >
+                <Activity size={15} aria-hidden="true" />
+                <span>{lang === 'fa' ? 'گزارش مصرف' : 'Usage'}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -768,10 +955,28 @@ export function App() {
               )}
 
               {aiStatus && (
-                <div className="banner banner-info">
-                  <div className="banner-content">
-                    <Loader2 size={16} className="spin" aria-hidden="true" />
-                    <span>{aiStatus}</span>
+                <div className="processing-panel" role="status" aria-live="polite">
+                  <div className="processing-top">
+                    <div className="banner-content">
+                      <Loader2 size={18} className="spin" aria-hidden="true" />
+                      <strong>{aiStatus}</strong>
+                    </div>
+                    <span className="timer-badge" dir="ltr">
+                      {elapsedSeconds.toFixed(1)}s
+                    </span>
+                  </div>
+                  <div className="progress-track">
+                    <div
+                      className="progress-fill progress-indeterminate"
+                      style={{
+                        width:
+                          processingStage === 1
+                            ? '32%'
+                            : processingStage === 2
+                              ? '72%'
+                              : '100%',
+                      }}
+                    />
                   </div>
                 </div>
               )}
@@ -939,32 +1144,66 @@ export function App() {
                 )}
 
                 <div className="naming-format-bar">
-                  <label htmlFor="naming-format-select" className="field-label">
-                    {lang === 'fa' ? 'فرمت نام فایل‌های خروجی:' : 'Output File Naming Format:'}
-                  </label>
-                  <select
-                    id="naming-format-select"
-                    value={namingFormat}
-                    onChange={(e) => setNamingFormat(e.target.value as NamingFormat)}
-                    className="text-input"
-                    style={{ maxInlineSize: '360px' }}
-                  >
-                    <option value="num-title">
-                      {lang === 'fa'
-                        ? '01 - عنوان فصل.pdf (پیشنهادی)'
-                        : '01 - Chapter Title.pdf (Recommended)'}
-                    </option>
-                    <option value="chapter-title">
-                      {lang === 'fa'
-                        ? 'فصل 01 - عنوان فصل.pdf'
-                        : 'Chapter 01 - Chapter Title.pdf'}
-                    </option>
-                    <option value="book-num-title">
-                      {lang === 'fa'
-                        ? 'نام کتاب - 01 - عنوان فصل.pdf'
-                        : 'Book Name - 01 - Chapter Title.pdf'}
-                    </option>
-                  </select>
+                  <div className="naming-group">
+                    <label htmlFor="naming-format-select" className="field-label">
+                      {lang === 'fa' ? 'فرمت نام فایل‌ها:' : 'File Naming:'}
+                    </label>
+                    <select
+                      id="naming-format-select"
+                      value={namingFormat}
+                      onChange={(e) => setNamingFormat(e.target.value as NamingFormat)}
+                      className="text-input"
+                      style={{ maxInlineSize: '300px' }}
+                    >
+                      <option value="num-title">
+                        {lang === 'fa'
+                          ? '01 - عنوان فصل.pdf (پیشنهادی)'
+                          : '01 - Chapter Title.pdf (Recommended)'}
+                      </option>
+                      <option value="chapter-title">
+                        {lang === 'fa'
+                          ? 'فصل 01 - عنوان فصل.pdf'
+                          : 'Chapter 01 - Chapter Title.pdf'}
+                      </option>
+                      <option value="book-num-title">
+                        {lang === 'fa'
+                          ? 'نام کتاب - 01 - عنوان فصل.pdf'
+                          : 'Book Name - 01 - Chapter Title.pdf'}
+                      </option>
+                    </select>
+                  </div>
+
+                  <div className="naming-group">
+                    <select
+                      aria-label={lang === 'fa' ? 'انتخاب فولدر ذخیره' : 'Select folder'}
+                      value={saveFolderId}
+                      onChange={(e) => setSaveFolderId(e.target.value)}
+                      className="text-input"
+                      style={{ maxInlineSize: '210px' }}
+                    >
+                      {folders.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${savedNotice ? 'btn-success' : 'btn-secondary'}`}
+                      onClick={handleSaveToLibrary}
+                    >
+                      {savedNotice ? <Check size={14} aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}
+                      <span>
+                        {savedNotice
+                          ? lang === 'fa'
+                            ? 'ذخیره شد!'
+                            : 'Saved!'
+                          : lang === 'fa'
+                            ? 'ذخیره در کتابخانه'
+                            : 'Save to Library'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="export-actions-row">
@@ -1068,6 +1307,28 @@ export function App() {
         open={promptsOpen}
         onClose={() => setPromptsOpen(false)}
         lang={lang}
+      />
+
+      <LibraryDialog
+        open={libraryOpen}
+        onClose={() => setLibraryOpen(false)}
+        lang={lang}
+        folders={folders}
+        savedBooks={savedBooks}
+        hasLoadedPdf={Boolean(pdfMeta)}
+        onCreateFolder={handleCreateFolder}
+        onDeleteFolder={handleDeleteFolder}
+        onApplySavedChapters={handleApplySavedChapters}
+        onDeleteBook={handleDeleteSavedBook}
+      />
+
+      <UsageReportDialog
+        open={usageOpen}
+        onClose={() => setUsageOpen(false)}
+        lang={lang}
+        lastReport={lastUsageReport}
+        cumulative={cumulativeUsage}
+        onResetStats={handleResetUsageStats}
       />
     </>
   );

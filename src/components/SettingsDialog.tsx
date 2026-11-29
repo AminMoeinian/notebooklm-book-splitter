@@ -466,6 +466,43 @@ export function SettingsDialog({
               <span>{pInfo.btnLabel[lang]}</span>
               <ExternalLink size={14} aria-hidden="true" />
             </a>
+
+            <div className="provider-compare">
+              <strong>
+                {lang === 'fa'
+                  ? 'مقایسه سریع ۳ سرویس رایگان برای دریافت API Key:'
+                  : 'Quick Comparison of 3 Free API Key Providers:'}
+              </strong>
+              <ul>
+                <li>
+                  <strong>Google AI Studio (Gemini):</strong>{' '}
+                  {lang === 'fa'
+                    ? 'تنها گزینه با قابلیت خواندن تصویری کتاب‌های اسکن‌شده (Vision).'
+                    : 'Best all-rounder + Vision for scanned PDFs.'}{' '}
+                  <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">
+                    aistudio.google.com/apikey
+                  </a>
+                </li>
+                <li>
+                  <strong>Groq Console (Llama 3.3 / Qwen):</strong>{' '}
+                  {lang === 'fa'
+                    ? 'مدل‌های متن‌باز رایگان با سرعت فوق‌العاده (~۲ ثانیه) بدون نیاز به کارت بانکی.'
+                    : 'Blazing-fast (~2s) free open-source models, no credit card.'}{' '}
+                  <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">
+                    console.groq.com/keys
+                  </a>
+                </li>
+                <li>
+                  <strong>OpenRouter (:free):</strong>{' '}
+                  {lang === 'fa'
+                    ? 'دسترسی به ده‌ها مدل متن‌باز رایگان (Qwen 3، Llama 3.3، DeepSeek R1).'
+                    : 'Access dozens of :free open-source models (Qwen 3, Llama, DeepSeek).'}{' '}
+                  <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">
+                    openrouter.ai/keys
+                  </a>
+                </li>
+              </ul>
+            </div>
           </div>
         </div>
 
