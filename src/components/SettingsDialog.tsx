@@ -36,6 +36,7 @@ interface SettingsDialogProps {
   open: boolean;
   onClose: () => void;
   lang: Language;
+  isSignedIn: boolean;
   primaryProvider: AiProvider;
   configs: ProviderConfigMap;
   healthMap: Partial<Record<AiProvider, ProviderHealth>>;
@@ -219,7 +220,7 @@ const PROVIDER_META: Record<
     keyPlaceholder: 'Optional API key...',
     btnLabel: { fa: 'مشاهده پروژه FreeLLMAPI', en: 'View FreeLLMAPI on GitHub' },
     note: {
-      fa: 'اتصال به روتر FreeLLMAPI (که در گیت‌هاب خودتان استار کرده‌اید)، Ollama یا هر سرور سازگار با OpenAI.',
+      fa: 'اتصال به روتر FreeLLMAPI، Ollama محلی یا هر سرور سازگار با OpenAI.',
       en: 'Connect to FreeLLMAPI router, local Ollama, LM Studio, or any OpenAI-compatible /v1 endpoint.',
     },
   },
@@ -240,6 +241,7 @@ export function SettingsDialog({
   open,
   onClose,
   lang,
+  isSignedIn,
   primaryProvider,
   configs,
   healthMap,
@@ -726,8 +728,14 @@ export function SettingsDialog({
               <ExternalLink size={14} aria-hidden="true" />
             </a>
             <span className="field-help">
-              <ShieldCheck size={14} style={{ verticalAlign: 'middle', marginInlineEnd: 4 }} aria-hidden="true" />
-              {lang === 'fa' ? 'فقط در مرورگر خودتان ذخیره می‌شود' : 'Stored only in your browser'}
+              <ShieldCheck size={14} style={{ verticalAlign: 'middle', marginInlineEnd: 4, color: isSignedIn ? 'var(--teal)' : undefined }} aria-hidden="true" />
+              {isSignedIn
+                ? lang === 'fa'
+                  ? 'به‌صورت خصوصی در حساب کاربری شما همگام‌سازی و ذخیره می‌شود'
+                  : 'Privately synced across your devices in your account'
+                : lang === 'fa'
+                  ? 'در مرورگر ذخیره می‌شود (با ورود به حساب، روی همه دستگاه‌ها همگام می‌شود)'
+                  : 'Saved in this browser (sign in to sync privately across devices)'}
             </span>
           </div>
         </div>

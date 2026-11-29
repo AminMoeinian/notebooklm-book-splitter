@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   BookMarked,
+  Cloud,
   Folder,
   FolderPlus,
   HardDrive,
@@ -14,6 +15,7 @@ interface LibraryDialogProps {
   open: boolean;
   onClose: () => void;
   lang: Language;
+  isSignedIn: boolean;
   folders: LibraryFolder[];
   savedBooks: SavedBookEntry[];
   hasLoadedPdf: boolean;
@@ -27,6 +29,7 @@ export function LibraryDialog({
   open,
   onClose,
   lang,
+  isSignedIn,
   folders,
   savedBooks,
   hasLoadedPdf,
@@ -109,7 +112,7 @@ export function LibraryDialog({
       <div className="dialog-header">
         <h1 id="library-dialog-title" className="dialog-title">
           <BookMarked size={20} aria-hidden="true" />
-          <span>{lang === 'fa' ? 'کتابخانه محلی و فولدرهای من' : 'My Local Library & Folders'}</span>
+          <span>{lang === 'fa' ? 'کتابخانه و فولدرهای من' : 'My Library & Folders'}</span>
         </h1>
         <button
           type="button"
@@ -123,13 +126,17 @@ export function LibraryDialog({
       </div>
 
       <div className="dialog-body">
-        <div className="banner banner-info">
+        <div className={`banner ${isSignedIn ? 'banner-success' : 'banner-info'}`}>
           <div className="banner-content">
-            <HardDrive size={16} aria-hidden="true" />
+            {isSignedIn ? <Cloud size={16} aria-hidden="true" /> : <HardDrive size={16} aria-hidden="true" />}
             <span>
-              {lang === 'fa'
-                ? 'ساختار فصل‌بندی کتاب‌ها به‌صورت ۱۰۰٪ محلی و رایگان روی دستگاه خودتان ذخیره می‌شود (بدون نیاز به ثبت‌نام).'
-                : 'Saved chapter structures stay 100% private and local in your browser — no account required.'}
+              {isSignedIn
+                ? lang === 'fa'
+                  ? 'همگام‌سازی ابری فعال است — فولدرها، فصل‌بندی‌ها و متن کتاب‌های ذخیره‌شده به‌صورت خصوصی در حساب کاربری شما و روی همه دستگاه‌ها در دسترس هستند.'
+                  : 'Cloud sync is active — your folders, chapters, and saved book Markdown sync privately across all your devices.'
+                : lang === 'fa'
+                  ? 'حالت مهمان: کتابخانه روی این مرورگر ذخیره می‌شود. با ورود رایگان به حساب کاربری، روی همه دستگاه‌ها همگام می‌شود.'
+                  : 'Guest mode: saved in this browser. Sign in for free to sync your library across all devices.'}
             </span>
           </div>
         </div>
@@ -207,8 +214,8 @@ export function LibraryDialog({
             <BookMarked size={32} aria-hidden="true" />
             <p>
               {lang === 'fa'
-                ? 'هنوز کتابی در این فولدر ذخیره نشده است. پس از بارگذاری PDF، روی دکمه «ذخیره در کتابخانه» کلیک کنید.'
-                : 'No books saved in this folder yet. After splitting a PDF, click "Save to Library" to keep its chapter map.'}
+                ? 'هنوز کتابی در این فولدر ذخیره نشده است. پس از باز کردن فایل، روی دکمه «ذخیره در کتابخانه» کلیک کنید.'
+                : 'No books saved in this folder yet. After opening a document, click "Save to Library" to keep its chapter map.'}
             </p>
           </div>
         ) : (

@@ -2152,6 +2152,7 @@ export function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         lang={lang}
+        isSignedIn={Boolean(userProfile)}
         primaryProvider={primaryProvider}
         configs={providerConfigs}
         healthMap={healthMap}
@@ -2176,6 +2177,7 @@ export function App() {
         open={libraryOpen}
         onClose={() => setLibraryOpen(false)}
         lang={lang}
+        isSignedIn={Boolean(userProfile)}
         folders={folders}
         savedBooks={savedBooks}
         hasLoadedPdf={Boolean(pdfMeta)}
