@@ -848,8 +848,13 @@ select {
   background: var(--surface);
 }
 
+.col-title,
+.cell-title {
+  inline-size: 100%;
+}
+
 .title-input {
-  min-inline-size: 200px;
+  min-inline-size: 260px;
   font-weight: 500;
 }
 

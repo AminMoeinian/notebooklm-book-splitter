@@ -501,16 +501,7 @@ export function App() {
         {!pdfMeta ? (
           <div className="dropzone-wrap">
             <div
-              role="button"
-              tabIndex={0}
               className={`dropzone ${isDragging ? 'is-dragging' : ''}`}
-              onClick={() => fileInputRef.current?.click()}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  fileInputRef.current?.click();
-                }
-              }}
               onDragOver={(e) => {
                 e.preventDefault();
                 setIsDragging(true);
@@ -526,7 +517,13 @@ export function App() {
 
               {!isLoadingPdf && (
                 <div className="dropzone-actions">
-                  <span className="btn btn-teal">{t.dropzoneButton}</span>
+                  <button
+                    type="button"
+                    className="btn btn-teal"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    {t.dropzoneButton}
+                  </button>
                   <button
                     type="button"
                     className="btn btn-secondary"

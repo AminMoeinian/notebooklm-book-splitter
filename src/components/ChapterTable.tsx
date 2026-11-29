@@ -88,6 +88,7 @@ export function ChapterTable({
                 <td className="cell-title">
                   <input
                     type="text"
+                    dir="auto"
                     value={ch.title}
                     aria-label={t.colTitle}
                     onChange={(e) => onUpdate(ch.id, { title: e.target.value })}
