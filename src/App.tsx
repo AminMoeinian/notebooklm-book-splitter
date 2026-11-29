@@ -3,12 +3,15 @@ import {
   AlertTriangle,
   BookOpen,
   BookOpenCheck,
+  Check,
   CheckCircle2,
+  ExternalLink,
   FileArchive,
   FileText,
   Globe,
   Layers,
   Loader2,
+  PlayCircle,
   Plus,
   Scissors,
   Settings,
@@ -35,6 +38,7 @@ import {
 } from './lib/pdfAnalyzer';
 import { detectChaptersWithGemini, type GeminiSplitMode } from './lib/geminiService';
 import { downloadSingleChapter, exportChaptersAsZip } from './lib/pdfSplitter';
+import { generateSampleBookPdf } from './lib/samplePdf';
 import { ChapterTable } from './components/ChapterTable';
 import { SettingsDialog } from './components/SettingsDialog';
 import { PromptsDialog } from './components/PromptsDialog';
@@ -124,7 +128,6 @@ export function App() {
 
   const t = translations[lang];
 
-  // Sync HTML lang & dir attributes
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
@@ -135,7 +138,6 @@ export function App() {
     }
   }, [lang]);
 
-  // Keep theme synced across tabs
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === STORAGE_SCHEME) {
@@ -166,7 +168,7 @@ export function App() {
   );
 
   const handleFile = useCallback(
-    async (file: File) => {
+    async (file: File, presetChapters?: ChapterItem[]) => {
       setErrorMsg(null);
       setExportDone(false);
       setIsLoadingPdf(true);
@@ -179,7 +181,7 @@ export function App() {
         pdfBytesRef.current = bytes;
         pdfDocRef.current = doc;
 
-        const bookmarkChapters = await extractChaptersFromBookmarks(doc, lang);
+        const bookmarkChapters = presetChapters ?? (await extractChaptersFromBookmarks(doc, lang));
         bookmarksRef.current = bookmarkChapters;
 
         const hasBookmarks = bookmarkChapters.length > 0;
@@ -205,6 +207,25 @@ export function App() {
     },
     [lang, pagesPerChunk, t.invalidPdfError]
   );
+
+  const handleTrySampleBook = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setIsLoadingPdf(true);
+    try {
+      const sampleFile = await generateSampleBookPdf();
+      const preset: ChapterItem[] = [
+        { id: createChapterId(), title: t.frontMatterTitle, startPage: 1, endPage: 2, source: 'bookmark', selected: false },
+        { id: createChapterId(), title: 'Chapter 1: Foundations of Research Design', startPage: 3, endPage: 20, source: 'bookmark', selected: true },
+        { id: createChapterId(), title: 'Chapter 2: Literature Review & Critical Synthesis', startPage: 21, endPage: 44, source: 'bookmark', selected: true },
+        { id: createChapterId(), title: 'Chapter 3: Quantitative & Qualitative Methods', startPage: 45, endPage: 90, source: 'bookmark', selected: true },
+        { id: createChapterId(), title: 'Chapter 4: Data Analysis and Interpretation', startPage: 91, endPage: 112, source: 'bookmark', selected: true },
+        { id: createChapterId(), title: 'Chapter 5: Academic Writing & Publishing', startPage: 113, endPage: 128, source: 'bookmark', selected: true },
+      ];
+      await handleFile(sampleFile, preset);
+    } finally {
+      setIsLoadingPdf(false);
+    }
+  };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -384,18 +405,25 @@ export function App() {
     }
   };
 
-  const selectedCount = chapters.filter((c) => c.selected).length;
-  const hasLongChapters = chapters.some((c) => c.selected && c.endPage - c.startPage + 1 > 35);
+  const selectedChapters = chapters.filter((c) => c.selected);
+  const selectedCount = selectedChapters.length;
+  const hasLongChapters = selectedChapters.some((c) => c.endPage - c.startPage + 1 > 35);
+  const currentStep = !pdfMeta ? 1 : exportDone ? 3 : 2;
+  const mapTones = ['tone-navy', 'tone-teal', 'tone-sky'] as const;
 
   return (
     <>
       <header className="site-header">
+        <div className="header-accent-bar" />
         <div className="header-inner">
           <div className="brand">
             <span className="brand-icon" aria-hidden="true">
               <BookOpen size={20} />
             </span>
-            <span>NotebookLM Book Splitter</span>
+            <div>
+              <span>NotebookLM Book Splitter</span>
+              <span className="brand-sub">Deep Study Companion</span>
+            </div>
           </div>
 
           <div className="header-actions">
@@ -430,7 +458,7 @@ export function App() {
       </header>
 
       <main className="main-container">
-        <section className="hero">
+        <section className="hero-banner">
           <span className="privacy-pill">
             <ShieldCheck size={15} aria-hidden="true" />
             <span>{t.privacyBadge}</span>
@@ -438,6 +466,29 @@ export function App() {
           <h1>{t.appTitle}</h1>
           <p>{t.appSubtitle}</p>
         </section>
+
+        {/* Visual 3-Step Flow */}
+        <nav className="stepper" aria-label="Progress">
+          {[
+            { num: 1, label: t.step1Label },
+            { num: 2, label: t.step2Label },
+            { num: 3, label: t.step3Label },
+          ].map(({ num, label }) => {
+            const isDone = currentStep > num || (num === 3 && exportDone);
+            const isActive = currentStep === num && !isDone;
+            return (
+              <div
+                key={num}
+                className={`step-item ${isActive ? 'is-active' : ''} ${isDone ? 'is-done' : ''}`}
+              >
+                <span className="step-badge" aria-hidden="true">
+                  {isDone ? <Check size={15} /> : num}
+                </span>
+                <span>{label}</span>
+              </div>
+            );
+          })}
+        </nav>
 
         <input
           ref={fileInputRef}
@@ -448,37 +499,51 @@ export function App() {
         />
 
         {!pdfMeta ? (
-          <div
-            role="button"
-            tabIndex={0}
-            className={`dropzone ${isDragging ? 'is-dragging' : ''}`}
-            onClick={() => fileInputRef.current?.click()}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+          <div className="dropzone-wrap">
+            <div
+              role="button"
+              tabIndex={0}
+              className={`dropzone ${isDragging ? 'is-dragging' : ''}`}
+              onClick={() => fileInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+              onDragOver={(e) => {
                 e.preventDefault();
-                fileInputRef.current?.click();
-              }
-            }}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={handleDrop}
-          >
-            <div className="dropzone-icon" aria-hidden="true">
-              {isLoadingPdf ? <Loader2 size={28} className="spin" /> : <UploadCloud size={28} />}
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+            >
+              <div className="dropzone-icon" aria-hidden="true">
+                {isLoadingPdf ? <Loader2 size={30} className="spin" /> : <UploadCloud size={30} />}
+              </div>
+              <h2>{isLoadingPdf ? t.loadingPdf : t.dropzoneTitle}</h2>
+              <p>{t.dropzoneSubtitle}</p>
+
+              {!isLoadingPdf && (
+                <div className="dropzone-actions">
+                  <span className="btn btn-teal">{t.dropzoneButton}</span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={(e) => void handleTrySampleBook(e)}
+                  >
+                    <PlayCircle size={16} aria-hidden="true" />
+                    <span>{t.trySampleBtn}</span>
+                  </button>
+                </div>
+              )}
+
+              <span className="dropzone-hint">{t.dropzoneHint}</span>
             </div>
-            <h2>{isLoadingPdf ? t.loadingPdf : t.dropzoneTitle}</h2>
-            <p>{t.dropzoneSubtitle}</p>
-            {!isLoadingPdf && (
-              <span className="btn btn-primary">{t.dropzoneButton}</span>
-            )}
-            <span className="dropzone-hint">{t.dropzoneHint}</span>
           </div>
         ) : (
           <>
-            {/* File Summary & Detection Controls */}
+            {/* File Summary & Detection Method Cards */}
             <section className="card toolbar-section">
               <div className="file-bar">
                 <div className="file-meta">
@@ -507,65 +572,83 @@ export function App() {
                 </button>
               </div>
 
-              <hr style={{ border: 'none', borderBlockStart: '1px solid var(--border)', margin: '0.2rem 0' }} />
+              <hr style={{ border: 'none', borderBlockStart: '1px solid var(--border)', margin: '0.1rem 0' }} />
 
               <p className="section-label">{t.detectionBarTitle}</p>
 
-              <div className="mode-buttons">
+              <div className="method-grid">
                 {pdfMeta.hasBookmarks && (
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm"
+                    className="method-card"
                     disabled={Boolean(aiStatus)}
                     onClick={handleUseBookmarks}
                   >
-                    <Layers size={15} aria-hidden="true" />
-                    <span>{t.modeBookmarks}</span>
+                    <span className="method-card-head">
+                      <Layers size={16} aria-hidden="true" />
+                      <span>{t.modeBookmarks}</span>
+                    </span>
+                    <span className="method-card-desc">{t.modeBookmarksDesc}</span>
                   </button>
                 )}
 
                 <button
                   type="button"
-                  className="btn btn-ai btn-sm"
+                  className="method-card is-ai"
                   disabled={Boolean(aiStatus)}
                   onClick={() => void handleAiDetect('ai-chapters')}
                 >
-                  {aiStatus ? (
-                    <Loader2 size={15} className="spin" aria-hidden="true" />
-                  ) : (
-                    <Sparkles size={15} aria-hidden="true" />
-                  )}
-                  <span>{t.modeAiChapters}</span>
+                  <span className="method-card-head">
+                    {aiStatus ? (
+                      <Loader2 size={16} className="spin" aria-hidden="true" />
+                    ) : (
+                      <Sparkles size={16} aria-hidden="true" />
+                    )}
+                    <span>{t.modeAiChapters}</span>
+                  </span>
+                  <span className="method-card-desc">{t.modeAiChaptersDesc}</span>
                 </button>
 
                 <button
                   type="button"
-                  className="btn btn-ai btn-sm"
+                  className="method-card is-ai"
                   disabled={Boolean(aiStatus)}
                   onClick={() => void handleAiDetect('ai-topics')}
                 >
-                  <Sparkles size={15} aria-hidden="true" />
-                  <span>{t.modeAiTopics}</span>
+                  <span className="method-card-head">
+                    <Sparkles size={16} aria-hidden="true" />
+                    <span>{t.modeAiTopics}</span>
+                  </span>
+                  <span className="method-card-desc">{t.modeAiTopicsDesc}</span>
                 </button>
 
-                <div className="chunk-inline">
-                  <label htmlFor="pages-per-chunk">{t.pagesPerChunkLabel}</label>
-                  <input
-                    id="pages-per-chunk"
-                    type="number"
-                    min={5}
-                    max={200}
-                    value={pagesPerChunk}
-                    onChange={(e) => setPagesPerChunk(Math.max(5, Number(e.target.value) || 25))}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={Boolean(aiStatus)}
-                    onClick={handleFixedChunks}
-                  >
-                    {t.applySplitBtn}
-                  </button>
+                <div className="chunk-card">
+                  <div>
+                    <div className="method-card-head">
+                      <Scissors size={16} aria-hidden="true" />
+                      <span>{t.modeFixedPages}</span>
+                    </div>
+                    <div className="method-card-desc">{t.modeFixedPagesDesc}</div>
+                  </div>
+                  <div className="chunk-controls">
+                    <input
+                      id="pages-per-chunk"
+                      type="number"
+                      min={5}
+                      max={200}
+                      aria-label={t.pagesPerChunkLabel}
+                      value={pagesPerChunk}
+                      onChange={(e) => setPagesPerChunk(Math.max(5, Number(e.target.value) || 25))}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={Boolean(aiStatus)}
+                      onClick={handleFixedChunks}
+                    >
+                      {t.applySplitBtn}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -577,7 +660,7 @@ export function App() {
                   </div>
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    className="btn btn-teal btn-sm"
                     onClick={() => setSettingsOpen(true)}
                   >
                     {t.openSettingsLink}
@@ -607,7 +690,7 @@ export function App() {
                   {hasLongChapters && (
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      className="btn btn-teal btn-sm"
                       onClick={() => handleAutoSplitLong(30)}
                     >
                       <Scissors size={14} aria-hidden="true" />
@@ -633,6 +716,33 @@ export function App() {
                   </button>
                 </div>
               </div>
+
+              {/* Visual Book Map Bar */}
+              {selectedChapters.length > 0 && (
+                <div className="book-map-wrap">
+                  <div className="book-map-header">
+                    <span>{t.bookMapLabel}</span>
+                    <span>
+                      {selectedChapters.reduce((sum, ch) => sum + Math.max(0, ch.endPage - ch.startPage + 1), 0)}{' '}
+                      / {pdfMeta.pageCount} {t.pagesUnit}
+                    </span>
+                  </div>
+                  <div className="book-map-bar" role="img" aria-label={t.bookMapLabel}>
+                    {selectedChapters.map((ch, idx) => {
+                      const count = Math.max(1, ch.endPage - ch.startPage + 1);
+                      const tone = count > 40 ? 'tone-warn' : mapTones[idx % mapTones.length];
+                      return (
+                        <div
+                          key={ch.id}
+                          className={`book-map-seg ${tone}`}
+                          style={{ flexGrow: count }}
+                          title={`${ch.title} (${ch.startPage}–${ch.endPage} • ${count} ${t.pagesUnit})`}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {selectedCount > 50 && (
                 <div className="banner banner-warn" style={{ marginBlockEnd: '0.9rem' }}>
@@ -680,29 +790,52 @@ export function App() {
                       <CheckCircle2 size={18} aria-hidden="true" />
                       <span>{t.exportSuccess}</span>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => setPromptsOpen(true)}
-                    >
-                      {t.promptsBtn}
-                    </button>
+                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setPromptsOpen(true)}
+                      >
+                        {t.promptsBtn}
+                      </button>
+                      <a
+                        href="https://notebooklm.google.com/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-primary btn-sm"
+                      >
+                        <span>{t.openNotebookLmBtn}</span>
+                        <ExternalLink size={14} aria-hidden="true" />
+                      </a>
+                    </div>
                   </div>
                 )}
 
-                <button
-                  type="button"
-                  className="btn btn-primary btn-lg"
-                  disabled={selectedCount === 0 || Boolean(exportProgress) || Boolean(aiStatus)}
-                  onClick={() => void handleExportZip()}
-                >
-                  {exportProgress ? (
-                    <Loader2 size={18} className="spin" aria-hidden="true" />
-                  ) : (
-                    <FileArchive size={18} aria-hidden="true" />
-                  )}
-                  <span>{t.exportZipBtn(selectedCount)}</span>
-                </button>
+                <div className="export-actions-row">
+                  <button
+                    type="button"
+                    className="btn btn-teal btn-lg"
+                    disabled={selectedCount === 0 || Boolean(exportProgress) || Boolean(aiStatus)}
+                    onClick={() => void handleExportZip()}
+                  >
+                    {exportProgress ? (
+                      <Loader2 size={18} className="spin" aria-hidden="true" />
+                    ) : (
+                      <FileArchive size={18} aria-hidden="true" />
+                    )}
+                    <span>{t.exportZipBtn(selectedCount)}</span>
+                  </button>
+
+                  <a
+                    href="https://notebooklm.google.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary btn-lg"
+                  >
+                    <span>{t.openNotebookLmBtn}</span>
+                    <ExternalLink size={16} aria-hidden="true" />
+                  </a>
+                </div>
               </div>
             </section>
           </>

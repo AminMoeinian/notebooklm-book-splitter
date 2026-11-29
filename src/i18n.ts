@@ -88,6 +88,16 @@ export interface TranslationStrings {
   sourceChunk: string;
   sourceManual: string;
   footerNote: string;
+  step1Label: string;
+  step2Label: string;
+  step3Label: string;
+  trySampleBtn: string;
+  modeBookmarksDesc: string;
+  modeAiChaptersDesc: string;
+  modeAiTopicsDesc: string;
+  modeFixedPagesDesc: string;
+  bookMapLabel: string;
+  openNotebookLmBtn: string;
 }
 
 export const translations: Record<Language, TranslationStrings> = {
@@ -186,6 +196,16 @@ export const translations: Record<Language, TranslationStrings> = {
     sourceChunk: 'تقسیم صفحه‌ای',
     sourceManual: 'دستی',
     footerNote: 'متن‌باز و رایگان برای اساتید، دانشجویان و پژوهشگران • پردازش ۱۰۰٪ محلی در مرورگر',
+    step1Label: '۱. انتخاب کتاب PDF',
+    step2Label: '۲. تنظیم و بررسی فصل‌ها',
+    step3Label: '۳. دانلود ZIP برای NotebookLM',
+    trySampleBtn: 'تست فوری با کتاب نمونه (۱۲۸ صفحه)',
+    modeBookmarksDesc: 'استخراج فوری و رایگان از فهرست داخلی فایل PDF',
+    modeAiChaptersDesc: 'تشخیص هوشمند فصل‌ها و کتاب‌های اسکن‌شده با Gemini',
+    modeAiTopicsDesc: 'تقسیم به موضوعات ۱۵ تا ۳۵ صفحه‌ای برای یادگیری عمیق',
+    modeFixedPagesDesc: 'برش منظم کتاب بر اساس تعداد صفحه دلخواه',
+    bookMapLabel: 'نقشه بصری حجم فصل‌ها (نارنجی = بالای ۴۰ صفحه)',
+    openNotebookLmBtn: 'باز کردن Google NotebookLM',
   },
   en: {
     appTitle: 'NotebookLM Book Splitter',
@@ -282,5 +302,15 @@ export const translations: Record<Language, TranslationStrings> = {
     sourceChunk: 'Page Chunk',
     sourceManual: 'Manual',
     footerNote: 'Free & open-source for professors, students, and researchers • 100% local browser processing',
+    step1Label: '1. Choose PDF Book',
+    step2Label: '2. Review & Split Chapters',
+    step3Label: '3. Export ZIP for NotebookLM',
+    trySampleBtn: 'Try Instant 128-Page Sample Book',
+    modeBookmarksDesc: 'Instant free extraction from embedded PDF bookmarks',
+    modeAiChaptersDesc: 'Smart chapter detection (supports scanned TOCs) via Gemini',
+    modeAiTopicsDesc: 'Breaks book into 15–35 page study modules for deep learning',
+    modeFixedPagesDesc: 'Evenly split book into custom page chunks',
+    bookMapLabel: 'Visual Chapter Size Map (amber = over 40 pages)',
+    openNotebookLmBtn: 'Open Google NotebookLM',
   },
 };
