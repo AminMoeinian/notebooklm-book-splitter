@@ -468,11 +468,21 @@ export function App() {
     }
   };
 
-  const configuredProvidersCount = ALL_PROVIDERS.filter((p) => {
+  const configuredProvidersList = ALL_PROVIDERS.filter((p) => {
     const c = providerConfigs[p];
     if (p === 'custom') return Boolean(c.baseUrl?.trim() && c.model.trim());
     return Boolean(c.apiKey.trim());
-  }).length;
+  });
+  const configuredProvidersCount = configuredProvidersList.length;
+
+  const handleSelectPrimaryProvider = (nextProvider: AiProvider) => {
+    setPrimaryProvider(nextProvider);
+    try {
+      localStorage.setItem(STORAGE_PROVIDER, nextProvider);
+    } catch {
+      // Ignore
+    }
+  };
 
   const handleAiDetect = async (mode: GeminiSplitMode) => {
     if (!pdfDocRef.current || !pdfMeta) return;
@@ -494,6 +504,14 @@ export function App() {
       const ctx = await extractContextForGemini(pdfDocRef.current);
       setProcessingStage(2);
 
+      const textKb = Math.max(
+        1,
+        Math.round((ctx.tocText.slice(0, 6500).length + ctx.pageHeadingsSample.slice(0, 3500).length) / 1024)
+      );
+      const imageKb = Math.round(
+        ctx.tocImagesBase64.reduce((sum, img) => sum + img.base64.length * 0.75, 0) / 1024
+      );
+
       const result = await detectChaptersWithAutoFallback({
         primaryProvider,
         configs: providerConfigs,
@@ -501,15 +519,17 @@ export function App() {
         mode,
         context: ctx,
         onAttempt: (attemptProvider, attemptModel, idx, total) => {
-          if (ctx.isLikelyScanned && attemptProvider === 'gemini') {
-            setAiStatus(t.aiAnalyzingScanned);
-          } else {
-            setAiStatus(
-              lang === 'fa'
-                ? `مرحله ۲ از ۳: تلاش ${idx} از ${total} با ${attemptProvider.toUpperCase()} (${attemptModel})...`
-                : `Step 2 of 3: Attempt ${idx}/${total} via ${attemptProvider.toUpperCase()} (${attemptModel})...`
-            );
-          }
+          const payloadTag =
+            ctx.isLikelyScanned && attemptProvider === 'gemini'
+              ? lang === 'fa'
+                ? `${ctx.tocImagesBase64.length} تصویر (${imageKb} KB)`
+                : `${ctx.tocImagesBase64.length} images (${imageKb} KB)`
+              : `${textKb} KB`;
+          setAiStatus(
+            lang === 'fa'
+              ? `مرحله ۲ از ۳: تلاش ${idx} از ${total} با ${attemptProvider.toUpperCase()} (${attemptModel}) • ارسال ${payloadTag}...`
+              : `Step 2 of 3: Attempt ${idx}/${total} via ${attemptProvider.toUpperCase()} (${attemptModel}) • ${payloadTag}...`
+          );
         },
       });
 
@@ -885,6 +905,42 @@ export function App() {
               <hr style={{ border: 'none', borderBlockStart: '1px solid var(--border)', margin: '0.1rem 0' }} />
 
               <p className="section-label">{t.detectionBarTitle}</p>
+
+              {configuredProvidersList.length > 0 && (
+                <div className="active-provider-bar">
+                  <div className="active-provider-pills">
+                    <span className="field-label" style={{ fontSize: '0.84rem' }}>
+                      {lang === 'fa' ? 'سرویس هوش مصنوعی فعال:' : 'Active AI Provider:'}
+                    </span>
+                    {configuredProvidersList.map((p) => {
+                      const isActive = primaryProvider === p;
+                      const mName = providerConfigs[p].model;
+                      const shortModel = mName.split('/').pop() || mName;
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          className={`active-provider-pill ${isActive ? 'is-active' : ''}`}
+                          onClick={() => handleSelectPrimaryProvider(p)}
+                        >
+                          <span>{p.toUpperCase()}</span>
+                          <span className="active-provider-model" dir="ltr">
+                            ({shortModel})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setSettingsOpen(true)}
+                  >
+                    <Settings size={14} aria-hidden="true" />
+                    <span>{lang === 'fa' ? 'مدیریت کلیدها' : 'Manage Keys'}</span>
+                  </button>
+                </div>
+              )}
 
               <div className="method-grid">
                 {pdfMeta.hasBookmarks && (

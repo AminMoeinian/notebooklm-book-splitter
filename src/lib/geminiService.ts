@@ -254,10 +254,10 @@ function buildCompactTextPayload(context: GeminiBookContext, mode: GeminiSplitMo
   return `Total PDF pages: ${context.totalPages}
 
 === FIRST PAGES (FRONT MATTER & TABLE OF CONTENTS) ===
-${context.tocText.slice(0, 11000)}
+${context.tocText.slice(0, 6500)}
 
 === SAMPLED PAGE HEADERS FOR PAGE-OFFSET CALIBRATION ===
-${context.pageHeadingsSample.slice(0, 7000)}
+${context.pageHeadingsSample.slice(0, 3500)}
 
 Extract the clean JSON list of ${
     isTopics ? 'study topics/modules' : 'chapters'

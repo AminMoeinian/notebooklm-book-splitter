@@ -173,7 +173,7 @@ async function getPageText(pdfDoc: PdfJsDocument, pageNumber: number): Promise<s
 
 async function renderPageAsJpegBase64(pdfDoc: PdfJsDocument, pageNumber: number): Promise<string> {
   const page = await pdfDoc.getPage(pageNumber);
-  const viewport = page.getViewport({ scale: 1.1 });
+  const viewport = page.getViewport({ scale: 0.75 });
   const canvas = document.createElement('canvas');
   canvas.width = Math.floor(viewport.width);
   canvas.height = Math.floor(viewport.height);
@@ -181,13 +181,13 @@ async function renderPageAsJpegBase64(pdfDoc: PdfJsDocument, pageNumber: number)
   if (!ctx) return '';
 
   await page.render({ canvasContext: ctx, viewport }).promise;
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.55);
   return dataUrl.split(',')[1] || '';
 }
 
 export async function extractContextForGemini(pdfDoc: PdfJsDocument): Promise<GeminiBookContext> {
   const totalPages = pdfDoc.numPages;
-  const frontLimit = Math.min(totalPages, 18);
+  const frontLimit = Math.min(totalPages, 14);
 
   const frontTexts: string[] = [];
   let totalFrontChars = 0;
@@ -196,16 +196,16 @@ export async function extractContextForGemini(pdfDoc: PdfJsDocument): Promise<Ge
     const text = await getPageText(pdfDoc, p);
     totalFrontChars += text.length;
     if (text.length > 0) {
-      frontTexts.push(`[PDF Page ${p}]\n${text.slice(0, 850)}`);
+      frontTexts.push(`[PDF Page ${p}]\n${text.slice(0, 650)}`);
     }
   }
 
   const isLikelyScanned = totalFrontChars < 220;
 
-  // For scanned books, render up to 10 front pages as compact JPEG images so Gemini Vision can read the TOC
+  // For scanned books, render up to 6 front pages as lightweight JPEG images for fast Vision upload
   const tocImagesBase64: Array<{ pageNumber: number; base64: string }> = [];
   if (isLikelyScanned) {
-    const imgLimit = Math.min(totalPages, 10);
+    const imgLimit = Math.min(totalPages, 6);
     for (let p = 1; p <= imgLimit; p++) {
       const base64 = await renderPageAsJpegBase64(pdfDoc, p);
       if (base64) {
@@ -214,15 +214,15 @@ export async function extractContextForGemini(pdfDoc: PdfJsDocument): Promise<Ge
     }
   }
 
-  // Sample ~35 evenly spaced pages across the book for fast, compact page-offset calibration
+  // Sample up to 24 evenly spaced pages across the book for fast page-offset calibration
   const headingSamples: string[] = [];
   if (!isLikelyScanned && totalPages > frontLimit) {
     const remaining = totalPages - frontLimit;
-    const step = Math.max(1, Math.ceil(remaining / 35));
+    const step = Math.max(1, Math.ceil(remaining / 24));
     for (let p = frontLimit + 1; p <= totalPages; p += step) {
       const text = await getPageText(pdfDoc, p);
       if (text.length > 0) {
-        headingSamples.push(`[PDF Page ${p}]: ${text.slice(0, 150)}`);
+        headingSamples.push(`[PDF Page ${p}]: ${text.slice(0, 120)}`);
       }
     }
   }

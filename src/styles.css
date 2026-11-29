@@ -1031,6 +1031,7 @@ dialog.app-dialog {
   box-shadow: var(--shadow-md);
   inline-size: min(530px, calc(100vw - 2rem));
   max-block-size: min(88dvh, 720px);
+  overflow: hidden;
 }
 
 dialog.app-dialog-wide {
@@ -1055,6 +1056,7 @@ dialog::backdrop {
 
 .dialog-header {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
@@ -1075,6 +1077,8 @@ dialog::backdrop {
 }
 
 .dialog-body {
+  flex: 1;
+  min-block-size: 0;
   padding: 1.25rem;
   overflow-y: auto;
   display: flex;
@@ -1870,4 +1874,56 @@ dialog.app-dialog-xl {
 
 .lang-sep {
   opacity: 0.4;
+}
+
+/* ==================== Inline Active AI Provider Picker ==================== */
+.active-provider-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.7rem 0.95rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.active-provider-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.active-provider-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.72rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.81rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.active-provider-pill:hover {
+  border-color: var(--wj-teal);
+  background: var(--teal-soft);
+}
+
+.active-provider-pill.is-active {
+  border-color: var(--wj-navy);
+  background: var(--wj-navy);
+  color: #ffffff;
+}
+
+.active-provider-model {
+  opacity: 0.78;
+  font-weight: 500;
+  font-size: 0.74rem;
 }
