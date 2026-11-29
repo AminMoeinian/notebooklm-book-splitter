@@ -850,16 +850,16 @@ select {
 
 .col-title,
 .cell-title {
-  inline-size: 100%;
+  min-inline-size: 180px;
 }
 
 .title-input {
-  min-inline-size: 260px;
+  min-inline-size: 160px;
   font-weight: 500;
 }
 
 .num-input {
-  inline-size: 78px;
+  inline-size: 64px;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -1322,10 +1322,10 @@ dialog.app-dialog-xl {
 
 .prompt-tabs {
   display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
   gap: 0.45rem;
-  overflow-x: auto;
   padding-block-end: 0.25rem;
-  scrollbar-width: thin;
 }
 
 .prompt-tab {
@@ -1375,6 +1375,7 @@ dialog.app-dialog-xl {
 
 .audience-bar {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 0.65rem;
   flex-wrap: wrap;
