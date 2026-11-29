@@ -36,7 +36,7 @@ import {
   loadPdfDocument,
   type PdfJsDocument,
 } from './lib/pdfAnalyzer';
-import { detectChaptersWithGemini, type GeminiSplitMode } from './lib/geminiService';
+import { DEFAULT_GEMINI_MODEL, detectChaptersWithGemini, type GeminiSplitMode } from './lib/geminiService';
 import { downloadSingleChapter, exportChaptersAsZip } from './lib/pdfSplitter';
 import { generateSampleBookPdf } from './lib/samplePdf';
 import { ChapterTable } from './components/ChapterTable';
@@ -99,17 +99,13 @@ export function App() {
   const [model, setModel] = useState<GeminiModel>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_MODEL);
-      if (
-        saved === 'gemini-2.5-pro' ||
-        saved === 'gemini-2.5-flash-lite' ||
-        saved === 'gemini-2.0-flash'
-      ) {
+      if (saved && saved !== 'gemini-2.5-flash' && saved !== 'gemini-2.0-flash') {
         return saved;
       }
     } catch {
       // Ignore
     }
-    return 'gemini-2.5-flash';
+    return DEFAULT_GEMINI_MODEL;
   });
 
   const [theme, setTheme] = useState<ThemePreference>(readStoredTheme);

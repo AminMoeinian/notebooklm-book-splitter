@@ -9,14 +9,19 @@ import {
   Loader2,
   Monitor,
   Moon,
+  RefreshCw,
   ShieldCheck,
   Sun,
   Wifi,
   X,
 } from 'lucide-react';
-import type { GeminiModel, Language, ThemePreference } from '../types';
+import type { GeminiModel, Language, RemoteGeminiModel, ThemePreference } from '../types';
 import { translations } from '../i18n';
-import { testGeminiConnection } from '../lib/geminiService';
+import {
+  DEFAULT_GEMINI_MODEL,
+  fetchAvailableGeminiModels,
+  testGeminiConnection,
+} from '../lib/geminiService';
 
 interface SettingsDialogProps {
   open: boolean;
@@ -27,6 +32,37 @@ interface SettingsDialogProps {
   theme: ThemePreference;
   onSave: (next: { apiKey: string; model: GeminiModel; theme: ThemePreference }) => void;
 }
+
+const STATIC_MODELS: Array<{ id: string; label: Record<Language, string> }> = [
+  {
+    id: DEFAULT_GEMINI_MODEL,
+    label: {
+      fa: 'Gemini 3.8 Flash — پیشنهادی (جدیدترین، سریع، دقیق و چندرسانه‌ای)',
+      en: 'Gemini 3.8 Flash — Recommended (Latest, fast, accurate & multimodal)',
+    },
+  },
+  {
+    id: 'gemini-3.8-pro',
+    label: {
+      fa: 'Gemini 3.8 Pro — حرفه‌ای (بالاترین دقت برای کتاب‌های سنگین و اسکن‌شده)',
+      en: 'Gemini 3.8 Pro — Pro Reasoning (Best for complex & scanned textbooks)',
+    },
+  },
+  {
+    id: 'gemini-3.8-flash-lite',
+    label: {
+      fa: 'Gemini 3.8 Flash-Lite — فوق‌سریع و سبک',
+      en: 'Gemini 3.8 Flash-Lite — Ultra-fast & lightweight',
+    },
+  },
+  {
+    id: 'gemini-2.5-pro',
+    label: {
+      fa: 'Gemini 2.5 Pro — نسخه پشتیبان حرفه‌ای',
+      en: 'Gemini 2.5 Pro — Classic Pro fallback',
+    },
+  },
+];
 
 export function SettingsDialog({
   open,
@@ -41,9 +77,13 @@ export function SettingsDialog({
   const [draftKey, setDraftKey] = useState(apiKey);
   const [draftModel, setDraftModel] = useState<GeminiModel>(model);
   const [draftTheme, setDraftTheme] = useState<ThemePreference>(theme);
+  const [liveModels, setLiveModels] = useState<RemoteGeminiModel[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<{ ok: boolean; error?: string } | null>(null);
+  const [testResult, setTestResult] = useState<{ ok: boolean; error?: string; usedModel?: string } | null>(
+    null
+  );
   const t = translations[lang];
 
   useEffect(() => {
@@ -105,12 +145,51 @@ export function SettingsDialog({
     };
   }, [onClose]);
 
+  const handleRefreshModels = async () => {
+    if (!draftKey.trim()) return;
+    setLoadingModels(true);
+    try {
+      const models = await fetchAvailableGeminiModels(draftKey);
+      if (models.length > 0) {
+        setLiveModels(models);
+        // If current draftModel isn't in the live list, pick the newest flash model automatically
+        if (!models.some((m) => m.id === draftModel)) {
+          const preferred =
+            models.find((m) => m.id === DEFAULT_GEMINI_MODEL) ||
+            models.find((m) => m.id.includes('flash') && !m.id.includes('lite')) ||
+            models[0];
+          if (preferred) setDraftModel(preferred.id);
+        }
+      }
+    } finally {
+      setLoadingModels(false);
+    }
+  };
+
   const handleTestKey = async () => {
     if (!draftKey.trim()) return;
     setTesting(true);
     setTestResult(null);
-    const res = await testGeminiConnection(draftKey, draftModel);
-    setTestResult(res);
+
+    let activeModel = draftModel;
+    // Also fetch the real live models for this key so the dropdown stays forever up-to-date
+    const models = await fetchAvailableGeminiModels(draftKey);
+    if (models.length > 0) {
+      setLiveModels(models);
+      if (!models.some((m) => m.id === activeModel)) {
+        const preferred =
+          models.find((m) => m.id === DEFAULT_GEMINI_MODEL) ||
+          models.find((m) => m.id.includes('flash') && !m.id.includes('lite')) ||
+          models[0];
+        if (preferred) {
+          activeModel = preferred.id;
+          setDraftModel(preferred.id);
+        }
+      }
+    }
+
+    const res = await testGeminiConnection(draftKey, activeModel);
+    setTestResult({ ...res, usedModel: activeModel });
     setTesting(false);
   };
 
@@ -124,36 +203,8 @@ export function SettingsDialog({
     dialogRef.current?.close();
   };
 
-  const modelOptions: Array<{ value: GeminiModel; label: Record<Language, string> }> = [
-    {
-      value: 'gemini-2.5-flash',
-      label: {
-        fa: 'Gemini 2.5 Flash — پیشنهادی (سریع، دقیق، سهمیه رایگان عالی)',
-        en: 'Gemini 2.5 Flash — Recommended (Fast, accurate, generous free tier)',
-      },
-    },
-    {
-      value: 'gemini-2.5-pro',
-      label: {
-        fa: 'Gemini 2.5 Pro — حرفه‌ای (بالاترین دقت برای کتاب‌های سنگین و اسکن‌شده فارسی)',
-        en: 'Gemini 2.5 Pro — Pro Reasoning (Best for complex textbooks & scanned TOCs)',
-      },
-    },
-    {
-      value: 'gemini-2.5-flash-lite',
-      label: {
-        fa: 'Gemini 2.5 Flash-Lite — فوق‌سریع و سبک (مناسب کتاب‌های خیلی حجیم)',
-        en: 'Gemini 2.5 Flash-Lite — Ultra-fast & lightweight (High quota efficiency)',
-      },
-    },
-    {
-      value: 'gemini-2.0-flash',
-      label: {
-        fa: 'Gemini 2.0 Flash — نسخه پایدار کلاسیک (پشتیبان)',
-        en: 'Gemini 2.0 Flash — Classic stable fallback',
-      },
-    },
-  ];
+  const hasLiveModels = liveModels.length > 0;
+  const staticHasCurrent = STATIC_MODELS.some((m) => m.id === draftModel);
 
   return (
     <dialog
@@ -232,8 +283,8 @@ export function SettingsDialog({
                 <span>
                   {testResult.ok
                     ? lang === 'fa'
-                      ? 'عالی! کلید API معتبر است و اتصال به Gemini برقرار شد.'
-                      : 'Success! Your Gemini API key is valid and connected.'
+                      ? `عالی! کلید API معتبر است و مدل ${testResult.usedModel} با موفقیت متصل شد.`
+                      : `Success! Connected to ${testResult.usedModel}.`
                     : `${lang === 'fa' ? 'خطا در اتصال: ' : 'Connection failed: '}${testResult.error}`}
                 </span>
               </div>
@@ -249,7 +300,7 @@ export function SettingsDialog({
           <div className="info-box">
             <strong className="info-box-title">
               {lang === 'fa'
-                ? 'راهنمای قدم‌به‌قدم دریافت کلید رایگان Gemini (در کمتر از ۱ دقیقه):'
+                ? 'راهنمای قدم‌به‌گام دریافت کلید رایگان Gemini (در کمتر از ۱ دقیقه):'
                 : 'Step-by-Step Guide to Get a Free Gemini API Key (Under 1 Minute):'}
             </strong>
             <ol className="steps-list-numbered">
@@ -287,23 +338,51 @@ export function SettingsDialog({
         </div>
 
         <div className="field-group">
-          <label htmlFor="gemini-model" className="field-label">
-            {t.geminiModelLabel}
-          </label>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <label htmlFor="gemini-model" className="field-label">
+              {t.geminiModelLabel}
+              {hasLiveModels && (
+                <span className="field-help" style={{ marginInlineStart: 6 }}>
+                  ({liveModels.length} {lang === 'fa' ? 'مدل فعال از گوگل' : 'live models'})
+                </span>
+              )}
+            </label>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={!draftKey.trim() || loadingModels}
+              onClick={() => void handleRefreshModels()}
+            >
+              <RefreshCw size={13} className={loadingModels ? 'spin' : ''} aria-hidden="true" />
+              <span>{lang === 'fa' ? 'دریافت مدل‌های فعال گوگل' : 'Refresh Live Models'}</span>
+            </button>
+          </div>
           <select
             id="gemini-model"
+            dir="ltr"
             value={draftModel}
             onChange={(e) => {
-              setDraftModel(e.target.value as GeminiModel);
+              setDraftModel(e.target.value);
               setTestResult(null);
             }}
             className="text-input"
           >
-            {modelOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label[lang]}
-              </option>
-            ))}
+            {hasLiveModels ? (
+              liveModels.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.displayName} ({m.id})
+                </option>
+              ))
+            ) : (
+              <>
+                {!staticHasCurrent && <option value={draftModel}>{draftModel}</option>}
+                {STATIC_MODELS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label[lang]}
+                  </option>
+                ))}
+              </>
+            )}
           </select>
         </div>
 

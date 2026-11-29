@@ -1,7 +1,53 @@
-import type { ChapterItem, GeminiModel } from '../types';
+import type { ChapterItem, GeminiModel, RemoteGeminiModel } from '../types';
 import { createChapterId, type GeminiBookContext } from './pdfAnalyzer';
 
 export type GeminiSplitMode = 'ai-chapters' | 'ai-topics';
+
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+
+export async function fetchAvailableGeminiModels(apiKey: string): Promise<RemoteGeminiModel[]> {
+  const trimmedKey = apiKey.trim();
+  if (!trimmedKey) return [];
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
+    trimmedKey
+  )}&pageSize=100`;
+
+  const response = await fetch(endpoint);
+  if (!response.ok) return [];
+
+  const data = (await response.json()) as {
+    models?: Array<{
+      name?: string;
+      displayName?: string;
+      supportedGenerationMethods?: string[];
+    }>;
+  };
+
+  if (!Array.isArray(data.models)) return [];
+
+  return data.models
+    .filter((m) => {
+      const name = (m.name || '').toLowerCase();
+      const methods = m.supportedGenerationMethods || [];
+      return (
+        name.includes('gemini') &&
+        !name.includes('embedding') &&
+        !name.includes('imagen') &&
+        !name.includes('veo') &&
+        !name.includes('tts') &&
+        methods.includes('generateContent')
+      );
+    })
+    .map((m) => {
+      const id = (m.name || '').replace(/^models\//, '');
+      return {
+        id,
+        displayName: m.displayName || id,
+      };
+    })
+    .sort((a, b) => b.id.localeCompare(a.id));
+}
 
 export async function testGeminiConnection(
   apiKey: string,
