@@ -7,11 +7,18 @@ import {
   Loader2,
   LogIn,
   Mail,
+  UserCheck,
   UserPlus,
   X,
 } from 'lucide-react';
 import type { Language } from '../types';
-import { sendPasswordReset, signInWithEmail, signUpWithEmail } from '../lib/firebase';
+import {
+  sendPasswordReset,
+  signInAsGuest,
+  signInWithEmail,
+  signInWithGoogle,
+  signUpWithEmail,
+} from '../lib/firebase';
 
 interface AuthDialogProps {
   open: boolean;
@@ -105,6 +112,34 @@ export function AuthDialog({ open, onClose, lang }: AuthDialogProps) {
     };
   }, [onClose]);
 
+  const handleGoogleSignIn = async () => {
+    setError(null);
+    setInfo(null);
+    setBusy(true);
+    try {
+      await signInWithGoogle();
+      dialogRef.current?.close();
+    } catch (err) {
+      setError(mapFirebaseError(err, lang));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAnonymousSignIn = async () => {
+    setError(null);
+    setInfo(null);
+    setBusy(true);
+    try {
+      await signInAsGuest();
+      dialogRef.current?.close();
+    } catch (err) {
+      setError(mapFirebaseError(err, lang));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -160,6 +195,34 @@ export function AuthDialog({ open, onClose, lang }: AuthDialogProps) {
       </div>
 
       <form onSubmit={(e) => void handleSubmit(e)} className="dialog-body">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => void handleGoogleSignIn()}
+          >
+            <LogIn size={16} aria-hidden="true" />
+            <span>
+              {lang === 'fa' ? 'ورود سریع با حساب گوگل (Google)' : 'Continue with Google'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={busy}
+            onClick={() => void handleAnonymousSignIn()}
+          >
+            <UserCheck size={16} aria-hidden="true" />
+            <span>
+              {lang === 'fa' ? 'ورود ناشناس بدون ایمیل (مهمان ابری)' : 'Continue Anonymously (Guest Account)'}
+            </span>
+          </button>
+        </div>
+
+        <hr style={{ border: 'none', borderBlockStart: '1px solid var(--border)', margin: '0.1rem 0' }} />
+
         <div className="prompt-tabs" role="tablist">
           <button
             type="button"
