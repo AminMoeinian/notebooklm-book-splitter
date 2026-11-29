@@ -1,10 +1,10 @@
 {
-  "name": "NotebookLM Book Splitter — دستیار آموزشی تقسیم کتاب",
-  "short_name": "Book Splitter",
-  "description": "Split large PDF books by chapter or topic for deep, paced studying in Google NotebookLM.",
+  "name": "Notebook Assistant — دستیار هوشمند مطالعه و پژوهش",
+  "short_name": "Notebook Assistant",
+  "description": "Prepare PDF, EPUB, Word, and PowerPoint files for deep studying in Google NotebookLM with Markdown knowledge maps, citations, and 28 prompts.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#f4f8fa",
-  "theme_color": "#003B5C",
+  "background_color": "#f9fafb",
+  "theme_color": "#002B49",
   "icons": []
 }

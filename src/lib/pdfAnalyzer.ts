@@ -1,6 +1,6 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import type { ChapterItem, Language } from '../types';
+import type { ChapterItem, DocumentCitation, Language } from '../types';
 import { translations } from '../i18n';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -294,4 +294,51 @@ export async function detectChaptersLocally(
   }
 
   return chapters;
+}
+
+export async function extractPdfCitation(
+  pdfDoc: PdfJsDocument,
+  fileName: string
+): Promise<DocumentCitation> {
+  const fallbackTitle = fileName.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
+  try {
+    const meta = await pdfDoc.getMetadata();
+    const info = (meta?.info || {}) as Record<string, unknown>;
+    const rawDate = String(info.CreationDate || info.ModDate || '');
+    const yearMatch = rawDate.match(/(19|20|13|14)\d{2}/);
+    return {
+      title: String(info.Title || '').trim() || fallbackTitle,
+      author: String(info.Author || '').trim(),
+      year: yearMatch ? yearMatch[0] : String(new Date().getFullYear()),
+      publisher: String(info.Producer || info.Creator || '').slice(0, 60).trim(),
+    };
+  } catch {
+    return {
+      title: fallbackTitle,
+      author: '',
+      year: String(new Date().getFullYear()),
+      publisher: '',
+    };
+  }
+}
+
+export async function extractPdfRangeMarkdown(
+  pdfDoc: PdfJsDocument,
+  chapter: ChapterItem
+): Promise<string> {
+  const safeStart = Math.max(1, Math.min(pdfDoc.numPages, chapter.startPage));
+  const safeEnd = Math.max(safeStart, Math.min(pdfDoc.numPages, chapter.endPage));
+  const parts: string[] = [
+    `# ${chapter.title}`,
+    `> Source pages: ${safeStart}–${safeEnd}`,
+    '',
+  ];
+
+  for (let p = safeStart; p <= safeEnd; p++) {
+    const text = await getPageText(pdfDoc, p);
+    if (text) {
+      parts.push(`<!-- Page ${p} -->\n${text}`);
+    }
+  }
+  return parts.join('\n\n');
 }

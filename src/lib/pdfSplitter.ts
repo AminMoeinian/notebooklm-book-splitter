@@ -1,8 +1,17 @@
 import { PDFDocument } from 'pdf-lib';
 import JSZip from 'jszip';
-import type { ChapterItem, ExportProgress, Language, NamingFormat } from '../types';
+import type {
+  ChapterItem,
+  DocumentCitation,
+  ExportFormat,
+  ExportProgress,
+  Language,
+  NamingFormat,
+} from '../types';
 import { translations } from '../i18n';
 import { promptTemplates } from '../data/prompts';
+import { extractPdfRangeMarkdown, type PdfJsDocument } from './pdfAnalyzer';
+import { buildMasterMapMarkdown, formatCitations, type ChapterExportDescriptor } from './knowledgeMap';
 
 function sanitizeFileName(name: string): string {
   return (
@@ -21,20 +30,21 @@ export function formatChapterFileName(params: {
   bookBaseName: string;
   format: NamingFormat;
   lang: Language;
+  ext?: 'pdf' | 'md';
 }): string {
-  const { indexNumber, padWidth, chapterTitle, bookBaseName, format, lang } = params;
+  const { indexNumber, padWidth, chapterTitle, bookBaseName, format, lang, ext = 'pdf' } = params;
   const num = String(indexNumber).padStart(padWidth, '0');
   const cleanTitle = sanitizeFileName(chapterTitle);
   const cleanBook = sanitizeFileName(bookBaseName).slice(0, 32);
 
   if (format === 'chapter-title') {
     const prefix = lang === 'fa' ? `فصل ${num}` : `Chapter ${num}`;
-    return `${prefix} - ${cleanTitle}.pdf`;
+    return `${prefix} - ${cleanTitle}.${ext}`;
   }
   if (format === 'book-num-title') {
-    return `${cleanBook} - ${num} - ${cleanTitle}.pdf`;
+    return `${cleanBook} - ${num} - ${cleanTitle}.${ext}`;
   }
-  return `${num} - ${cleanTitle}.pdf`;
+  return `${num} - ${cleanTitle}.${ext}`;
 }
 
 function triggerDownload(blob: Blob, fileName: string): void {
@@ -71,17 +81,39 @@ async function extractRangeBytes(
 }
 
 export async function downloadSingleChapter(params: {
-  sourceBytes: Uint8Array;
+  sourceBytes: Uint8Array | null;
+  pdfDoc: PdfJsDocument | null;
   chapter: ChapterItem;
   indexNumber: number;
   originalFileName: string;
   namingFormat: NamingFormat;
+  exportFormat: ExportFormat;
   lang: Language;
 }): Promise<void> {
-  const { sourceBytes, chapter, indexNumber, originalFileName, namingFormat, lang } = params;
+  const { sourceBytes, pdfDoc, chapter, indexNumber, originalFileName, namingFormat, exportFormat, lang } =
+    params;
+  const bookBaseName = originalFileName.replace(/\.(pdf|epub|docx|pptx)$/i, '');
+
+  const wantMarkdownOnly = exportFormat === 'markdown' || !sourceBytes;
+  if (wantMarkdownOnly) {
+    const md =
+      chapter.markdownContent ||
+      (pdfDoc ? await extractPdfRangeMarkdown(pdfDoc, chapter) : `# ${chapter.title}`);
+    const fileName = formatChapterFileName({
+      indexNumber,
+      padWidth: 2,
+      chapterTitle: chapter.title,
+      bookBaseName,
+      format: namingFormat,
+      lang,
+      ext: 'md',
+    });
+    triggerDownload(new Blob([md], { type: 'text/markdown;charset=utf-8' }), fileName);
+    return;
+  }
+
   const sourceDoc = await PDFDocument.load(sourceBytes, { ignoreEncryption: true });
   const pdfBytes = await extractRangeBytes(sourceDoc, chapter.startPage, chapter.endPage);
-  const bookBaseName = originalFileName.replace(/\.pdf$/i, '');
   const fileName = formatChapterFileName({
     indexNumber,
     padWidth: 2,
@@ -89,28 +121,52 @@ export async function downloadSingleChapter(params: {
     bookBaseName,
     format: namingFormat,
     lang,
+    ext: 'pdf',
   });
   triggerDownload(new Blob([pdfBytes as BlobPart], { type: 'application/pdf' }), fileName);
 }
 
 export async function exportChaptersAsZip(params: {
-  sourceBytes: Uint8Array;
+  sourceBytes: Uint8Array | null;
+  pdfDoc: PdfJsDocument | null;
   originalFileName: string;
+  citation: DocumentCitation;
   chapters: ChapterItem[];
   namingFormat: NamingFormat;
+  exportFormat: ExportFormat;
   lang: Language;
   onProgress?: (progress: ExportProgress) => void;
 }): Promise<void> {
-  const { sourceBytes, originalFileName, chapters, namingFormat, lang, onProgress } = params;
+  const {
+    sourceBytes,
+    pdfDoc,
+    originalFileName,
+    citation,
+    chapters,
+    namingFormat,
+    exportFormat,
+    lang,
+    onProgress,
+  } = params;
+
   const selected = chapters.filter((c) => c.selected);
   if (selected.length === 0) return;
 
-  const sourceDoc = await PDFDocument.load(sourceBytes, { ignoreEncryption: true });
+  const hasPdfSource = Boolean(sourceBytes);
+  const includePdf = hasPdfSource && (exportFormat === 'pdf' || exportFormat === 'both');
+  const includeMarkdown = !hasPdfSource || exportFormat === 'markdown' || exportFormat === 'both';
+
+  const sourceDoc = includePdf && sourceBytes
+    ? await PDFDocument.load(sourceBytes, { ignoreEncryption: true })
+    : null;
+
   const zip = new JSZip();
-  const bookBaseName = originalFileName.replace(/\.pdf$/i, '');
+  const bookBaseName = originalFileName.replace(/\.(pdf|epub|docx|pptx)$/i, '');
   const safeFolder = sanitizeFileName(bookBaseName).replace(/\s+/g, '_');
-  const folder = zip.folder(`${safeFolder}_NotebookLM`) || zip;
+  const folder = zip.folder(`${safeFolder}_NotebookAssistant`) || zip;
   const padWidth = selected.length >= 100 ? 3 : 2;
+
+  const descriptors: ChapterExportDescriptor[] = [];
 
   for (let i = 0; i < selected.length; i++) {
     const ch = selected[i];
@@ -120,27 +176,71 @@ export async function exportChaptersAsZip(params: {
       currentTitle: ch.title,
     });
 
-    const pdfBytes = await extractRangeBytes(sourceDoc, ch.startPage, ch.endPage);
-    const fileName = formatChapterFileName({
-      indexNumber: i + 1,
-      padWidth,
-      chapterTitle: ch.title,
-      bookBaseName,
-      format: namingFormat,
-      lang,
+    let primaryFileName = '';
+
+    if (includePdf && sourceDoc) {
+      const pdfBytes = await extractRangeBytes(sourceDoc, ch.startPage, ch.endPage);
+      const pdfFileName = formatChapterFileName({
+        indexNumber: i + 1,
+        padWidth,
+        chapterTitle: ch.title,
+        bookBaseName,
+        format: namingFormat,
+        lang,
+        ext: 'pdf',
+      });
+      folder.file(pdfFileName, pdfBytes);
+      primaryFileName = pdfFileName;
+    }
+
+    // Extract or reuse clean Markdown for .md export AND for local relationship map analysis
+    const mdText =
+      ch.markdownContent ||
+      (pdfDoc ? await extractPdfRangeMarkdown(pdfDoc, ch) : `# ${ch.title}`);
+
+    if (includeMarkdown) {
+      const mdFileName = formatChapterFileName({
+        indexNumber: i + 1,
+        padWidth,
+        chapterTitle: ch.title,
+        bookBaseName,
+        format: namingFormat,
+        lang,
+        ext: 'md',
+      });
+      folder.file(mdFileName, mdText);
+      if (!primaryFileName) primaryFileName = mdFileName;
+    }
+
+    descriptors.push({
+      chapter: ch,
+      fileName: primaryFileName,
+      markdownText: mdText,
     });
-    folder.file(fileName, pdfBytes);
 
     await new Promise((r) => setTimeout(r, 0));
   }
 
+  // 1. Always include 100% locally generated Master Map & Cross-Chapter Relationship Graph (.md)
+  const masterMapMd = buildMasterMapMarkdown({
+    bookTitle: citation.title || bookBaseName,
+    citation,
+    items: descriptors,
+    lang,
+  });
+  folder.file('00 - Master Map & Relationships.md', masterMapMd);
+
+  // 2. Always include BibTeX citation file for researchers
+  const cites = formatCitations(citation);
+  folder.file('00 - Citation.bib', cites.bibtex);
+
+  // 3. Include complete NotebookLM Prompt Handbook
   const t = translations[lang];
   const promptLines = promptTemplates.flatMap((p) => [
     `### ${p.title[lang]}`,
     p.text[lang],
     '',
   ]);
-
   const guideContent = [
     t.howToUseTitle,
     '='.repeat(55),
@@ -154,9 +254,8 @@ export async function exportChaptersAsZip(params: {
     '',
     ...promptLines,
   ].join('\n');
-
   folder.file('00 - NotebookLM Study Prompts.txt', guideContent);
 
   const zipBlob = await zip.generateAsync({ type: 'blob' });
-  triggerDownload(zipBlob, `${safeFolder}_NotebookLM_Chapters.zip`);
+  triggerDownload(zipBlob, `${safeFolder}_NotebookAssistant.zip`);
 }

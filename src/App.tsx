@@ -15,6 +15,7 @@ import {
   Loader2,
   PlayCircle,
   Plus,
+  Quote,
   Save,
   Scissors,
   Settings,
@@ -27,6 +28,9 @@ import type {
   AiUsageReport,
   ChapterItem,
   CumulativeUsageStats,
+  DocumentCitation,
+  DocumentFormat,
+  ExportFormat,
   ExportProgress,
   Language,
   LibraryFolder,
@@ -44,9 +48,11 @@ import {
   detectChaptersLocally,
   extractChaptersFromBookmarks,
   extractContextForGemini,
+  extractPdfCitation,
   loadPdfDocument,
   type PdfJsDocument,
 } from './lib/pdfAnalyzer';
+import { parseDocxFile, parseEpubFile, parsePptxFile } from './lib/documentParsers';
 import {
   ALL_PROVIDERS,
   DEFAULT_PROVIDER_CONFIGS,
@@ -60,6 +66,7 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { PromptsDialog } from './components/PromptsDialog';
 import { LibraryDialog } from './components/LibraryDialog';
 import { UsageReportDialog } from './components/UsageReportDialog';
+import { CitationDialog } from './components/CitationDialog';
 
 const STORAGE_LANG = 'nlm_splitter_lang';
 const STORAGE_PROVIDER = 'nlm_splitter_ai_provider';
@@ -182,6 +189,7 @@ export function App() {
   const [promptsOpen, setPromptsOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
+  const [citationOpen, setCitationOpen] = useState(false);
 
   const [lastUsageReport, setLastUsageReport] = useState<AiUsageReport | null>(null);
   const [cumulativeUsage, setCumulativeUsage] = useState<CumulativeUsageStats>(() => {
@@ -231,6 +239,7 @@ export function App() {
   const [pagesPerChunk, setPagesPerChunk] = useState(25);
   const [pageOffset, setPageOffset] = useState(0);
   const [namingFormat, setNamingFormat] = useState<NamingFormat>('num-title');
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('pdf');
   const [isDragging, setIsDragging] = useState(false);
   const [isLoadingPdf, setIsLoadingPdf] = useState(false);
   const [aiStatus, setAiStatus] = useState<string | null>(null);
@@ -371,10 +380,46 @@ export function App() {
       setExportDone(false);
       setIsLoadingPdf(true);
 
+      const lower = file.name.toLowerCase();
+      const format: DocumentFormat = lower.endsWith('.epub')
+        ? 'epub'
+        : lower.endsWith('.docx')
+          ? 'docx'
+          : lower.endsWith('.pptx')
+            ? 'pptx'
+            : 'pdf';
+
       try {
+        if (format !== 'pdf') {
+          pdfBytesRef.current = null;
+          pdfDocRef.current = null;
+
+          const parsed =
+            format === 'epub'
+              ? await parseEpubFile(file, lang)
+              : format === 'docx'
+                ? await parseDocxFile(file, lang)
+                : await parsePptxFile(file, lang);
+
+          bookmarksRef.current = parsed.chapters;
+          setExportFormat('markdown');
+          setPdfMeta({
+            fileName: file.name,
+            fileSize: file.size,
+            pageCount: parsed.pageCount,
+            unitLabel: parsed.unitLabel,
+            format,
+            hasBookmarks: true,
+            citation: parsed.citation,
+          });
+          setChapters(parsed.chapters);
+          return;
+        }
+
         const buffer = await file.arrayBuffer();
         const bytes = new Uint8Array(buffer);
         const doc = await loadPdfDocument(bytes);
+        const citation = await extractPdfCitation(doc, file.name);
 
         pdfBytesRef.current = bytes;
         pdfDocRef.current = doc;
@@ -387,7 +432,10 @@ export function App() {
           fileName: file.name,
           fileSize: file.size,
           pageCount: doc.numPages,
+          unitLabel: 'page',
+          format: 'pdf',
           hasBookmarks,
+          citation,
         });
 
         if (hasBookmarks) {
@@ -437,7 +485,7 @@ export function App() {
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
-    if (file && (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'))) {
+    if (file && /\.(pdf|epub|docx|pptx)$/i.test(file.name)) {
       void handleFile(file);
     }
   };
@@ -687,14 +735,16 @@ export function App() {
   };
 
   const handleDownloadSingle = async (chapter: ChapterItem, indexNumber: number) => {
-    if (!pdfBytesRef.current || !pdfMeta) return;
+    if (!pdfMeta) return;
     try {
       await downloadSingleChapter({
         sourceBytes: pdfBytesRef.current,
+        pdfDoc: pdfDocRef.current,
         chapter,
         indexNumber,
         originalFileName: pdfMeta.fileName,
         namingFormat,
+        exportFormat,
         lang,
       });
     } catch (err) {
@@ -703,16 +753,19 @@ export function App() {
   };
 
   const handleExportZip = async () => {
-    if (!pdfBytesRef.current || !pdfMeta) return;
+    if (!pdfMeta) return;
     setErrorMsg(null);
     setExportDone(false);
 
     try {
       await exportChaptersAsZip({
         sourceBytes: pdfBytesRef.current,
+        pdfDoc: pdfDocRef.current,
         originalFileName: pdfMeta.fileName,
+        citation: pdfMeta.citation,
         chapters,
         namingFormat,
+        exportFormat,
         lang,
         onProgress: setExportProgress,
       });
@@ -722,6 +775,10 @@ export function App() {
     } finally {
       setExportProgress(null);
     }
+  };
+
+  const handleUpdateCitation = (next: DocumentCitation) => {
+    setPdfMeta((prev) => (prev ? { ...prev, citation: next } : prev));
   };
 
   const selectedChapters = chapters.filter((c) => c.selected);
@@ -740,8 +797,10 @@ export function App() {
               <BookOpen size={20} />
             </span>
             <div>
-              <span>NotebookLM Book Splitter</span>
-              <span className="brand-sub">Deep Study Companion</span>
+              <span>Notebook Assistant</span>
+              <span className="brand-sub">
+                {lang === 'fa' ? 'دستیار هوشمند مطالعه و پژوهش' : 'Smart Research Companion'}
+              </span>
             </div>
           </div>
 
@@ -810,6 +869,13 @@ export function App() {
           </span>
           <h1>{t.appTitle}</h1>
           <p>{t.appSubtitle}</p>
+          <div className="format-badges" aria-label="Supported formats">
+            <span className="fmt-chip fmt-navy">PDF</span>
+            <span className="fmt-chip fmt-teal">EPUB</span>
+            <span className="fmt-chip fmt-indigo">Word (.docx)</span>
+            <span className="fmt-chip fmt-amber">PowerPoint (.pptx)</span>
+            <span className="fmt-chip fmt-emerald">Markdown + Knowledge Map</span>
+          </div>
         </section>
 
         {/* Visual 3-Step Flow */}
@@ -838,7 +904,7 @@ export function App() {
         <input
           ref={fileInputRef}
           type="file"
-          accept="application/pdf,.pdf"
+          accept=".pdf,.epub,.docx,.pptx,application/pdf,application/epub+zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation"
           hidden
           onChange={handleFileInputChange}
         />
@@ -905,13 +971,23 @@ export function App() {
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  {t.changeFile}
-                </button>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setCitationOpen(true)}
+                  >
+                    <Quote size={14} aria-hidden="true" />
+                    <span>{lang === 'fa' ? 'استناد علمی (APA / BibTeX)' : 'Citation (APA / BibTeX)'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    {t.changeFile}
+                  </button>
+                </div>
               </div>
 
               <hr style={{ border: 'none', borderBlockStart: '1px solid var(--border)', margin: '0.1rem 0' }} />
@@ -1276,30 +1352,57 @@ export function App() {
 
                 <div className="naming-format-bar">
                   <div className="naming-group">
+                    <label htmlFor="export-format-select" className="field-label">
+                      {lang === 'fa' ? 'فرمت خروجی:' : 'Export Format:'}
+                    </label>
+                    <select
+                      id="export-format-select"
+                      value={pdfMeta.format === 'pdf' ? exportFormat : 'markdown'}
+                      disabled={pdfMeta.format !== 'pdf'}
+                      onChange={(e) => setExportFormat(e.target.value as ExportFormat)}
+                      className="text-input"
+                      style={{ maxInlineSize: '240px' }}
+                    >
+                      {pdfMeta.format === 'pdf' && (
+                        <>
+                          <option value="pdf">
+                            {lang === 'fa' ? 'فایل‌های PDF + نقشه MD' : 'PDF Chapters + MD Map'}
+                          </option>
+                          <option value="markdown">
+                            {lang === 'fa' ? 'فقط Markdown (.md) برای ایجنت‌ها' : 'Markdown (.md) for AI Agents'}
+                          </option>
+                          <option value="both">
+                            {lang === 'fa' ? 'هر دو (PDF + Markdown)' : 'Both (PDF + Markdown)'}
+                          </option>
+                        </>
+                      )}
+                      {pdfMeta.format !== 'pdf' && (
+                        <option value="markdown">
+                          {lang === 'fa' ? 'Markdown (.md) + نقشه ارتباط' : 'Markdown (.md) + Knowledge Map'}
+                        </option>
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="naming-group">
                     <label htmlFor="naming-format-select" className="field-label">
-                      {lang === 'fa' ? 'فرمت نام فایل‌ها:' : 'File Naming:'}
+                      {lang === 'fa' ? 'نام‌گذاری:' : 'Naming:'}
                     </label>
                     <select
                       id="naming-format-select"
                       value={namingFormat}
                       onChange={(e) => setNamingFormat(e.target.value as NamingFormat)}
                       className="text-input"
-                      style={{ maxInlineSize: '300px' }}
+                      style={{ maxInlineSize: '250px' }}
                     >
                       <option value="num-title">
-                        {lang === 'fa'
-                          ? '01 - عنوان فصل.pdf (پیشنهادی)'
-                          : '01 - Chapter Title.pdf (Recommended)'}
+                        {lang === 'fa' ? '01 - عنوان فصل' : '01 - Chapter Title'}
                       </option>
                       <option value="chapter-title">
-                        {lang === 'fa'
-                          ? 'فصل 01 - عنوان فصل.pdf'
-                          : 'Chapter 01 - Chapter Title.pdf'}
+                        {lang === 'fa' ? 'فصل 01 - عنوان فصل' : 'Chapter 01 - Title'}
                       </option>
                       <option value="book-num-title">
-                        {lang === 'fa'
-                          ? 'نام کتاب - 01 - عنوان فصل.pdf'
-                          : 'Book Name - 01 - Chapter Title.pdf'}
+                        {lang === 'fa' ? 'نام کتاب - 01 - عنوان' : 'Book - 01 - Title'}
                       </option>
                     </select>
                   </div>
@@ -1310,7 +1413,7 @@ export function App() {
                       value={saveFolderId}
                       onChange={(e) => setSaveFolderId(e.target.value)}
                       className="text-input"
-                      style={{ maxInlineSize: '210px' }}
+                      style={{ maxInlineSize: '190px' }}
                     >
                       {folders.map((f) => (
                         <option key={f.id} value={f.id}>
@@ -1385,13 +1488,13 @@ export function App() {
             <div>
               <h2 style={{ margin: 0, fontSize: '1.08rem' }}>
                 {lang === 'fa'
-                  ? 'دستیار آموزشی NotebookLM: ۲۱ پرامپت آماده برای اساتید و دانشجویان'
-                  : 'NotebookLM Academic Assistant: 21 Ready-to-Use Prompts'}
+                  ? 'کتابخانه پرامپت‌های NotebookLM: ۲۸ پرامپت برای همه محصولات خروجی'
+                  : 'NotebookLM Product Prompt Library: 28 Curated Prompts'}
               </h2>
               <p className="field-help" style={{ marginBlockStart: '0.25rem' }}>
                 {lang === 'fa'
-                  ? 'شامل ۶ پرامپت حرفه‌ای ساخت اسلاید، مطالعه تدریجی و آزاد، تحلیل نقادانه، طراحی بانک سوال امتحانی و پادکست آموزشی (کاملاً دوزبانه).'
-                  : 'Includes 6 Slide Deck prompts, gradual & free-study tutors, critical analysis, university exam banks, and educational podcasts (fully bilingual).'}
+                  ? 'دسته‌بندی‌شده دقیق برای چت، اسلایدها (۶ نمونه)، پادکست، ویدیو، نقشه ذهنی، گزارش و آزمون/فلش‌کارت — با جستجوی زنده و دوزبانه.'
+                  : 'Organized by every NotebookLM product: Chat, Slide Deck (6 decks), Audio, Video, Mind Map, Reports, and Flashcards/Quiz.'}
               </p>
             </div>
           </div>
@@ -1462,6 +1565,16 @@ export function App() {
         cumulative={cumulativeUsage}
         onResetStats={handleResetUsageStats}
       />
+
+      {pdfMeta && (
+        <CitationDialog
+          open={citationOpen}
+          onClose={() => setCitationOpen(false)}
+          lang={lang}
+          citation={pdfMeta.citation}
+          onChangeCitation={handleUpdateCitation}
+        />
+      )}
     </>
   );
 }

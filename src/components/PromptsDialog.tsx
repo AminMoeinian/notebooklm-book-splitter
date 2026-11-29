@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  BookOpen,
   BookOpenCheck,
   Check,
   Copy,
   Download,
+  FileText,
   GraduationCap,
   Headphones,
-  HelpCircle,
+  Layers,
+  MessageSquareText,
+  Network,
   Presentation,
-  SearchCheck,
+  Search,
   UserCheck,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import type { Language } from '../types';
@@ -32,6 +35,7 @@ export function PromptsDialog({ open, onClose, lang }: PromptsDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [activeCategory, setActiveCategory] = useState<PromptCategory>('slides');
   const [audienceFilter, setAudienceFilter] = useState<'all' | 'student' | 'professor'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const t = translations[lang];
 
@@ -83,75 +87,91 @@ export function PromptsDialog({ open, onClose, lang }: PromptsDialogProps) {
     };
   }, [onClose]);
 
-  const categories: Array<{ id: PromptCategory; label: string; icon: typeof BookOpen; count: number }> = [
+  const categories: Array<{ id: PromptCategory; label: string; icon: typeof Presentation; count: number }> = [
     {
-      id: 'study',
-      label: lang === 'fa' ? 'مطالعه تدریجی و آزاد' : 'Gradual & Free Study',
-      icon: BookOpen,
-      count: promptTemplates.filter((p) => p.category === 'study').length,
+      id: 'chat',
+      label: lang === 'fa' ? 'چت و معلم خصوصی' : 'Chat & Tutor',
+      icon: MessageSquareText,
+      count: promptTemplates.filter((p) => p.category === 'chat').length,
     },
     {
       id: 'slides',
-      label: lang === 'fa' ? 'ساخت اسلاید حرفه‌ای' : 'Slide Deck Prompts',
+      label: lang === 'fa' ? 'اسلایدها (Slide Deck)' : 'Slide Deck',
       icon: Presentation,
       count: promptTemplates.filter((p) => p.category === 'slides').length,
     },
     {
-      id: 'analysis',
-      label: lang === 'fa' ? 'تحلیل و پژوهش' : 'Analysis & Research',
-      icon: SearchCheck,
-      count: promptTemplates.filter((p) => p.category === 'analysis').length,
-    },
-    {
-      id: 'questions',
-      label: lang === 'fa' ? 'سوال، امتحان و بحث' : 'Quizzes & Exam Bank',
-      icon: HelpCircle,
-      count: promptTemplates.filter((p) => p.category === 'questions').length,
-    },
-    {
       id: 'audio',
-      label: lang === 'fa' ? 'پادکست آموزشی' : 'Audio Overviews',
+      label: lang === 'fa' ? 'پادکست (Audio)' : 'Audio Overview',
       icon: Headphones,
       count: promptTemplates.filter((p) => p.category === 'audio').length,
     },
+    {
+      id: 'video',
+      label: lang === 'fa' ? 'ویدیو (Video)' : 'Video Overview',
+      icon: Video,
+      count: promptTemplates.filter((p) => p.category === 'video').length,
+    },
+    {
+      id: 'mindmap',
+      label: lang === 'fa' ? 'نقشه ذهنی (Mind Map)' : 'Mind Map',
+      icon: Network,
+      count: promptTemplates.filter((p) => p.category === 'mindmap').length,
+    },
+    {
+      id: 'reports',
+      label: lang === 'fa' ? 'گزارش و آزمون (Reports)' : 'Reports & Guides',
+      icon: FileText,
+      count: promptTemplates.filter((p) => p.category === 'reports').length,
+    },
+    {
+      id: 'flashcards',
+      label: lang === 'fa' ? 'فلش‌کارت و کوییز' : 'Flashcards & Quiz',
+      icon: Layers,
+      count: promptTemplates.filter((p) => p.category === 'flashcards').length,
+    },
   ];
 
+  const q = searchQuery.trim().toLowerCase();
   const filtered = promptTemplates.filter((p) => {
-    if (p.category !== activeCategory) return false;
-    if (audienceFilter === 'all') return true;
-    return p.audience === audienceFilter || p.audience === 'both';
+    if (!q && p.category !== activeCategory) return false;
+    if (audienceFilter !== 'all' && p.audience !== audienceFilter && p.audience !== 'both') {
+      return false;
+    }
+    if (q) {
+      const hay = `${p.title[lang]} ${p.subtitle[lang]} ${p.text[lang]}`.toLowerCase();
+      return hay.includes(q);
+    }
+    return true;
   });
 
   const audienceLabel = (aud: PromptAudience) => {
-    if (aud === 'professor') return lang === 'fa' ? 'ویژه استاد' : 'Professor';
+    if (aud === 'professor') return lang === 'fa' ? 'ویژه استاد / پژوهشگر' : 'Professor / Researcher';
     if (aud === 'student') return lang === 'fa' ? 'ویژه دانشجو' : 'Student';
-    return lang === 'fa' ? 'استاد و دانشجو' : 'Professor & Student';
+    return lang === 'fa' ? 'استاد و دانشجو' : 'All Learners';
   };
 
   const handleCopy = async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedId(id);
-      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
     } catch {
-      // Fallback for older browsers without clipboard API
       const area = document.createElement('textarea');
       area.value = text;
       document.body.appendChild(area);
       area.select();
       document.execCommand('copy');
       document.body.removeChild(area);
-      setCopiedId(id);
-      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
     }
+    setCopiedId(id);
+    setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
   };
 
   const handleDownloadHandbook = () => {
     const lines: string[] = [
       lang === 'fa'
-        ? 'دفترچه کامل پرامپت‌های دستیار آموزشی NotebookLM'
-        : 'Complete NotebookLM Academic Prompt Handbook',
-      '='.repeat(60),
+        ? `دفترچه کامل پرامپت‌های Notebook Assistant (${promptTemplates.length} پرامپت بر اساس محصولات NotebookLM)`
+        : `Complete Notebook Assistant Prompt Handbook (${promptTemplates.length} Prompts by NotebookLM Product)`,
+      '='.repeat(65),
       '',
     ];
 
@@ -168,7 +188,7 @@ export function PromptsDialog({ open, onClose, lang }: PromptsDialogProps) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = lang === 'fa' ? 'NotebookLM_Prompts_FA.txt' : 'NotebookLM_Prompts_EN.txt';
+    a.download = lang === 'fa' ? 'NotebookAssistant_Prompts_FA.txt' : 'NotebookAssistant_Prompts_EN.txt';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -185,7 +205,11 @@ export function PromptsDialog({ open, onClose, lang }: PromptsDialogProps) {
       <div className="dialog-header">
         <h1 id="prompts-dialog-title" className="dialog-title">
           <BookOpenCheck size={20} aria-hidden="true" />
-          <span>{t.promptsTitle}</span>
+          <span>
+            {lang === 'fa'
+              ? `کتابخانه پرامپت‌های NotebookLM (${promptTemplates.length} پرامپت)`
+              : `NotebookLM Product Prompt Library (${promptTemplates.length} Prompts)`}
+          </span>
         </h1>
         <button
           type="button"
@@ -201,29 +225,23 @@ export function PromptsDialog({ open, onClose, lang }: PromptsDialogProps) {
       <div className="dialog-body">
         <p className="field-help">{t.promptsIntro}</p>
 
-        {/* Category Tabs */}
-        <div className="prompt-tabs" role="tablist" aria-label="Prompt categories">
-          {categories.map(({ id, label, icon: Icon, count }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={activeCategory === id}
-              className={`prompt-tab ${activeCategory === id ? 'is-active' : ''}`}
-              onClick={() => setActiveCategory(id)}
-            >
-              <Icon size={15} aria-hidden="true" />
-              <span>{label}</span>
-              <span className="tab-count">{count}</span>
-            </button>
-          ))}
-        </div>
+        {/* Search + Role Filter */}
+        <div className="prompts-toolbar">
+          <div className="search-input-wrap">
+            <Search size={15} aria-hidden="true" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={
+                lang === 'fa'
+                  ? 'جستجو بین همه ۲۸ پرامپت (مثلاً: اسلاید، نقد، امتحان، ویدیو)...'
+                  : 'Search across all 28 prompts (e.g., slides, exam, debate, video)...'
+              }
+              className="text-input search-input"
+            />
+          </div>
 
-        {/* Audience Filter */}
-        <div className="audience-bar">
-          <span className="audience-label">
-            {lang === 'fa' ? 'مخاطب:' : 'Role:'}
-          </span>
           <div className="audience-pills">
             <button
               type="button"
@@ -239,7 +257,7 @@ export function PromptsDialog({ open, onClose, lang }: PromptsDialogProps) {
               onClick={() => setAudienceFilter('professor')}
             >
               <UserCheck size={13} aria-hidden="true" />
-              <span>{lang === 'fa' ? 'استاد دانشگاه' : 'Professor'}</span>
+              <span>{lang === 'fa' ? 'استاد / پژوهشگر' : 'Professor'}</span>
             </button>
             <button
               type="button"
@@ -247,39 +265,65 @@ export function PromptsDialog({ open, onClose, lang }: PromptsDialogProps) {
               onClick={() => setAudienceFilter('student')}
             >
               <GraduationCap size={13} aria-hidden="true" />
-              <span>{lang === 'fa' ? 'دانشجو / مطالعه آزاد' : 'Student / Self-Study'}</span>
+              <span>{lang === 'fa' ? 'دانشجو / مطالعه آزاد' : 'Student'}</span>
             </button>
           </div>
         </div>
 
+        {/* NotebookLM Output Product Tabs */}
+        {!q && (
+          <div className="prompt-tabs" role="tablist" aria-label="NotebookLM output products">
+            {categories.map(({ id, label, icon: Icon, count }) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={activeCategory === id}
+                className={`prompt-tab ${activeCategory === id ? 'is-active' : ''}`}
+                onClick={() => setActiveCategory(id)}
+              >
+                <Icon size={15} aria-hidden="true" />
+                <span>{label}</span>
+                <span className="tab-count">{count}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="prompt-cards">
-          {filtered.map((item) => {
-            const isCopied = copiedId === item.id;
-            return (
-              <div key={item.id} className="prompt-card">
-                <div className="prompt-card-header">
-                  <div>
-                    <div className="prompt-title-row">
-                      <h2>{item.title[lang]}</h2>
-                      <span className={`aud-badge aud-${item.audience}`}>
-                        {audienceLabel(item.audience)}
-                      </span>
+          {filtered.length === 0 ? (
+            <p className="field-help" style={{ textAlign: 'center', padding: '1.5rem' }}>
+              {lang === 'fa' ? 'پرامپتی با این جستجو پیدا نشد.' : 'No prompts match your search.'}
+            </p>
+          ) : (
+            filtered.map((item) => {
+              const isCopied = copiedId === item.id;
+              return (
+                <div key={item.id} className="prompt-card">
+                  <div className="prompt-card-header">
+                    <div>
+                      <div className="prompt-title-row">
+                        <h2>{item.title[lang]}</h2>
+                        <span className={`aud-badge aud-${item.audience}`}>
+                          {audienceLabel(item.audience)}
+                        </span>
+                      </div>
+                      <p className="prompt-sub">{item.subtitle[lang]}</p>
                     </div>
-                    <p className="prompt-sub">{item.subtitle[lang]}</p>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${isCopied ? 'btn-success' : 'btn-teal'}`}
+                      onClick={() => void handleCopy(item.id, item.text[lang])}
+                    >
+                      {isCopied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                      <span>{isCopied ? t.copiedBtn : t.copyBtn}</span>
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${isCopied ? 'btn-success' : 'btn-teal'}`}
-                    onClick={() => void handleCopy(item.id, item.text[lang])}
-                  >
-                    {isCopied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-                    <span>{isCopied ? t.copiedBtn : t.copyBtn}</span>
-                  </button>
+                  <p className="prompt-text">{item.text[lang]}</p>
                 </div>
-                <p className="prompt-text">{item.text[lang]}</p>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
 
         <div className="dialog-footer dialog-footer-spread">
@@ -291,8 +335,8 @@ export function PromptsDialog({ open, onClose, lang }: PromptsDialogProps) {
             <Download size={15} aria-hidden="true" />
             <span>
               {lang === 'fa'
-                ? 'دانلود کل ۲۱ پرامپت (فایل متنی)'
-                : 'Download All 21 Prompts (.txt)'}
+                ? `دانلود کل ${promptTemplates.length} پرامپت (.txt)`
+                : `Download All ${promptTemplates.length} Prompts (.txt)`}
             </span>
           </button>
 

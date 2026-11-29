@@ -23,6 +23,10 @@ export interface ProviderHealth {
 
 export type NamingFormat = 'num-title' | 'chapter-title' | 'book-num-title';
 
+export type ExportFormat = 'pdf' | 'markdown' | 'both';
+
+export type DocumentFormat = 'pdf' | 'epub' | 'docx' | 'pptx';
+
 export type ChapterSource = 'bookmark' | 'heuristic' | 'ai-chapters' | 'ai-topics' | 'chunk' | 'manual';
 
 export interface ChapterItem {
@@ -32,13 +36,27 @@ export interface ChapterItem {
   endPage: number;
   source: ChapterSource;
   selected: boolean;
+  /** Pre-extracted clean Markdown body for EPUB/DOCX/PPTX (or cached for PDF) */
+  markdownContent?: string;
+  wordCount?: number;
+}
+
+export interface DocumentCitation {
+  title: string;
+  author: string;
+  year: string;
+  publisher: string;
+  isbn?: string;
 }
 
 export interface PdfMeta {
   fileName: string;
   fileSize: number;
   pageCount: number;
+  unitLabel: 'page' | 'slide' | 'section';
+  format: DocumentFormat;
   hasBookmarks: boolean;
+  citation: DocumentCitation;
 }
 
 export type GeminiModel = string;
