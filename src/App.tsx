@@ -7,12 +7,15 @@ import {
   BookOpenCheck,
   Check,
   CheckCircle2,
+  Cloud,
   ExternalLink,
   FileArchive,
   FileText,
   Languages,
   Layers,
   Loader2,
+  LogIn,
+  LogOut,
   PlayCircle,
   Plus,
   Quote,
@@ -20,6 +23,7 @@ import {
   Scissors,
   Send,
   Settings,
+  Shield,
   ShieldCheck,
   Sparkles,
   UploadCloud,
@@ -73,6 +77,20 @@ import { LibraryDialog } from './components/LibraryDialog';
 import { UsageReportDialog } from './components/UsageReportDialog';
 import { CitationDialog } from './components/CitationDialog';
 import { DirectSendDialog } from './components/DirectSendDialog';
+import { AuthDialog } from './components/AuthDialog';
+import { AdminDialog } from './components/AdminDialog';
+import {
+  deleteCloudBook,
+  deleteCloudFolder,
+  loadCloudLibrary,
+  saveCloudBook,
+  saveCloudFolder,
+  signOutUser,
+  subscribeAuth,
+  syncUserProfileOnLogin,
+  updateCloudUserCounts,
+  type UserProfileRecord,
+} from './lib/firebase';
 
 const STORAGE_LANG = 'nlm_splitter_lang';
 const STORAGE_PROVIDER = 'nlm_splitter_ai_provider';
@@ -197,6 +215,9 @@ export function App() {
   const [usageOpen, setUsageOpen] = useState(false);
   const [citationOpen, setCitationOpen] = useState(false);
   const [directSendOpen, setDirectSendOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [userProfile, setUserProfile] = useState<UserProfileRecord | null>(null);
   const [extensionConnected, setExtensionConnected] = useState(false);
 
   const [lastUsageReport, setLastUsageReport] = useState<AiUsageReport | null>(null);
@@ -273,6 +294,31 @@ export function App() {
   }, [lang]);
 
   useEffect(() => {
+    const unsub = subscribeAuth((user) => {
+      if (!user) {
+        setUserProfile(null);
+        return;
+      }
+      void (async () => {
+        try {
+          const profile = await syncUserProfileOnLogin(user);
+          setUserProfile(profile);
+          const cloud = await loadCloudLibrary(user.uid);
+          if (cloud.folders.length > 0) {
+            setFolders(cloud.folders);
+          }
+          if (cloud.books.length > 0) {
+            setSavedBooks(cloud.books);
+          }
+        } catch {
+          // Ignore transient offline sync errors; local mode keeps working seamlessly
+        }
+      })();
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
     if (document.documentElement.dataset.notebookAssistantExt) {
       setExtensionConnected(true);
     }
@@ -337,7 +383,14 @@ export function App() {
 
   const handleCreateFolder = (name: string) => {
     const next: LibraryFolder = { id: `folder-${Date.now()}`, name };
-    setFolders((prev) => [...prev, next]);
+    setFolders((prev) => {
+      const updated = [...prev, next];
+      if (userProfile) {
+        void saveCloudFolder(userProfile.uid, next);
+        void updateCloudUserCounts(userProfile.uid, updated.length, savedBooks.length);
+      }
+      return updated;
+    });
     setSaveFolderId(next.id);
   };
 
@@ -346,6 +399,10 @@ export function App() {
       const remaining = prev.filter((f) => f.id !== id);
       if (remaining.length === 0) return prev;
       if (saveFolderId === id) setSaveFolderId(remaining[0].id);
+      if (userProfile) {
+        void deleteCloudFolder(userProfile.uid, id);
+        void updateCloudUserCounts(userProfile.uid, remaining.length, savedBooks.length);
+      }
       return remaining;
     });
   };
@@ -360,7 +417,14 @@ export function App() {
       chapters: chapters.map((c) => ({ ...c })),
       savedAt: Date.now(),
     };
-    setSavedBooks((prev) => [entry, ...prev.filter((b) => b.fileName !== entry.fileName)]);
+    setSavedBooks((prev) => {
+      const updated = [entry, ...prev.filter((b) => b.fileName !== entry.fileName)];
+      if (userProfile) {
+        void saveCloudBook(userProfile.uid, entry);
+        void updateCloudUserCounts(userProfile.uid, folders.length, updated.length);
+      }
+      return updated;
+    });
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2500);
   };
@@ -370,7 +434,14 @@ export function App() {
   };
 
   const handleDeleteSavedBook = (id: string) => {
-    setSavedBooks((prev) => prev.filter((b) => b.id !== id));
+    setSavedBooks((prev) => {
+      const updated = prev.filter((b) => b.id !== id);
+      if (userProfile) {
+        void deleteCloudBook(userProfile.uid, id);
+        void updateCloudUserCounts(userProfile.uid, folders.length, updated.length);
+      }
+      return updated;
+    });
   };
 
   const handleResetUsageStats = () => {
@@ -911,6 +982,40 @@ export function App() {
               <Settings size={15} aria-hidden="true" />
               <span>{t.settingsBtn}</span>
             </button>
+
+            {userProfile ? (
+              <>
+                {userProfile.role === 'admin' && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => setAdminOpen(true)}
+                  >
+                    <Shield size={14} aria-hidden="true" />
+                    <span>{lang === 'fa' ? 'پنل مدیریت' : 'Admin'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  title={userProfile.email}
+                  onClick={() => void signOutUser()}
+                >
+                  <Cloud size={14} style={{ color: 'var(--success)' }} aria-hidden="true" />
+                  <span>{userProfile.displayName.split(' ')[0]}</span>
+                  <LogOut size={13} aria-hidden="true" />
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-teal btn-sm"
+                onClick={() => setAuthOpen(true)}
+              >
+                <LogIn size={14} aria-hidden="true" />
+                <span>{lang === 'fa' ? 'ورود / ثبت‌نام' : 'Sign In'}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1675,6 +1780,20 @@ export function App() {
         hasReadyBook={Boolean(pdfMeta && selectedCount > 0)}
         onTriggerDirectSend={() => void handleDirectSendToNotebookLM()}
       />
+
+      <AuthDialog
+        open={authOpen}
+        onClose={() => setAuthOpen(false)}
+        lang={lang}
+      />
+
+      {userProfile?.role === 'admin' && (
+        <AdminDialog
+          open={adminOpen}
+          onClose={() => setAdminOpen(false)}
+          lang={lang}
+        />
+      )}
     </>
   );
 }

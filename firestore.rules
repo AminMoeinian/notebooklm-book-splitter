@@ -1,0 +1,202 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures
+// for the Notebook Assistant application:
+//
+// Collection: users
+// Document ID: {userId} (matches Firebase Auth UID)
+// Fields:
+//   - email: string (required, max 200 chars, valid email or empty string)
+//   - displayName: string (required, max 100 chars)
+//   - role: string (required, 'user' on create; immutable from client;
+//           only Firebase Console / Admin SDK may promote to 'admin')
+//   - createdAt: timestamp (required, immutable after create)
+//   - lastLoginAt: timestamp (required)
+//   - foldersCount: int (required, 0..500)
+//   - booksCount: int (required, 0..5000)
+//
+// Subcollection: users/{userId}/folders
+// Document ID: {folderId}
+// Fields:
+//   - name: string (required, 1..80 chars)
+//   - createdAt: int (>= 0) or timestamp (required, immutable after create)
+//
+// Subcollection: users/{userId}/books
+// Document ID: {bookId}
+// Fields:
+//   - fileName: string (required, 1..220 chars)
+//   - pageCount: int (required, 1..10000)
+//   - folderId: string (required, 1..100 chars)
+//   - chapters: list (required, size <= 200)
+//   - savedAt: int (required, >= 0)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the caller is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the caller owns the user-scoped path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the caller is an admin based on their persisted user profile
+    // (role can only be promoted to 'admin' via Firebase Console / Admin SDK)
+    function isAdmin() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Validate that the document contains all required fields
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields have not been modified on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate email format
+    function isValidEmail(email) {
+      return email is string &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate that a value is a list within size limits
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUser(data) {
+      let allowedFields = [
+        'email',
+        'displayName',
+        'role',
+        'createdAt',
+        'lastLoginAt',
+        'foldersCount',
+        'booksCount'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(allowedFields) &&
+        data.email is string &&
+        data.email.size() <= 200 &&
+        (data.email.size() == 0 || isValidEmail(data.email)) &&
+        data.displayName is string &&
+        data.displayName.size() <= 100 &&
+        data.role is string &&
+        data.role in ['user', 'admin'] &&
+        data.createdAt is timestamp &&
+        data.lastLoginAt is timestamp &&
+        data.foldersCount is int &&
+        data.foldersCount >= 0 &&
+        data.foldersCount <= 500 &&
+        data.booksCount is int &&
+        data.booksCount >= 0 &&
+        data.booksCount <= 5000;
+    }
+
+    function isValidFolder(data) {
+      let allowedFields = ['name', 'createdAt'];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(allowedFields) &&
+        data.name is string &&
+        data.name.size() >= 1 &&
+        data.name.size() <= 80 &&
+        ((data.createdAt is int && data.createdAt >= 0) ||
+          data.createdAt is timestamp);
+    }
+
+    function isValidBook(data) {
+      let allowedFields = [
+        'fileName',
+        'pageCount',
+        'folderId',
+        'chapters',
+        'savedAt'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(allowedFields) &&
+        data.fileName is string &&
+        data.fileName.size() >= 1 &&
+        data.fileName.size() <= 220 &&
+        data.pageCount is int &&
+        data.pageCount >= 1 &&
+        data.pageCount <= 10000 &&
+        data.folderId is string &&
+        data.folderId.size() >= 1 &&
+        data.folderId.size() <= 100 &&
+        isValidList(data.chapters, 200) &&
+        data.savedAt is int &&
+        data.savedAt >= 0;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // User profiles: owner can get/create/update own doc (never delete or escalate role);
+    // admins can get/list all user docs (read-only for other users) for Admin Dashboard.
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(userId) &&
+        isValidUser(request.resource.data) &&
+        request.resource.data.role == 'user';
+      allow update: if isOwner(userId) &&
+        isValidUser(request.resource.data) &&
+        areImmutableFieldsUnchanged(['role', 'createdAt']);
+      allow delete: if false;
+
+      // User-owned folders subcollection
+      match /folders/{folderId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidFolder(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidFolder(request.resource.data) &&
+          areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isOwner(userId);
+      }
+
+      // User-owned books subcollection
+      match /books/{bookId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidBook(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidBook(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
