@@ -143,7 +143,7 @@ export function UsageReportDialog({
                   <div className="banner-content">
                     <span>
                       {lang === 'fa'
-                        ? `فالبک هوشمند فعال شد: پس از خطا در (${lastReport.fallbackTrail.join(' / ')})، خودکار با ${lastReport.provider.toUpperCase()} انجام شد.`
+                        ? `جایگزینی هوشمند انجام شد: پس از خطا در (${lastReport.fallbackTrail.join(' / ')})، خودکار با ${lastReport.provider.toUpperCase()} تکمیل شد.`
                         : `Auto-failover triggered: skipped (${lastReport.fallbackTrail.join(' / ')}) and succeeded with ${lastReport.provider.toUpperCase()}.`}
                     </span>
                   </div>

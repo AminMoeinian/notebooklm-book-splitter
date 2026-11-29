@@ -25,7 +25,7 @@ export const DEFAULT_PROVIDER_CONFIGS: ProviderConfigMap = {
   gemini: { apiKey: '', model: 'gemini-3.8-flash' },
   openrouter: { apiKey: '', model: 'meta-llama/llama-3.3-70b-instruct:free' },
   mistral: { apiKey: '', model: 'mistral-small-latest' },
-  custom: { apiKey: '', model: 'gpt-4o-mini', baseUrl: 'http://localhost:8000/v1' },
+  custom: { apiKey: '', model: '', baseUrl: '' },
 };
 
 const OPENAI_ENDPOINTS: Partial<Record<AiProvider, string>> = {
@@ -300,7 +300,13 @@ async function runSingleProvider(params: {
   cred: { apiKey: string; model: string; baseUrl?: string };
   mode: GeminiSplitMode;
   context: GeminiBookContext;
-}): Promise<{ chapters: ChapterItem[]; inputTokens: number; outputTokens: number; totalTokens: number }> {
+}): Promise<{
+  chapters: ChapterItem[];
+  actualModel: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}> {
   const { provider, cred, mode, context } = params;
   const trimmedKey = cred.apiKey.trim();
   const systemInstruction = buildSystemPrompt(context.totalPages, mode);
@@ -319,44 +325,61 @@ async function runSingleProvider(params: {
       parts.push({ text: buildCompactTextPayload(context, mode) });
     }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      cred.model
-    )}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
-
-    const response = await fetchWithTimeout(
-      endpoint,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [{ role: 'user', parts }],
-          generationConfig: {
-            temperature: 0.1,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: 'OBJECT',
-              properties: {
-                chapters: {
-                  type: 'ARRAY',
-                  items: {
-                    type: 'OBJECT',
-                    properties: {
-                      title: { type: 'STRING' },
-                      startPage: { type: 'INTEGER' },
-                      endPage: { type: 'INTEGER' },
-                    },
-                    required: ['title', 'startPage', 'endPage'],
-                  },
+    const requestBody = JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents: [{ role: 'user', parts }],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            chapters: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: {
+                  title: { type: 'STRING' },
+                  startPage: { type: 'INTEGER' },
+                  endPage: { type: 'INTEGER' },
                 },
+                required: ['title', 'startPage', 'endPage'],
               },
-              required: ['chapters'],
             },
           },
-        }),
+          required: ['chapters'],
+        },
       },
-      25000
-    );
+    });
+
+    const callGeminiModel = (targetModel: string) =>
+      fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          targetModel
+        )}:generateContent?key=${encodeURIComponent(trimmedKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: requestBody,
+        },
+        25000
+      );
+
+    let usedModel = cred.model;
+    let response = await callGeminiModel(usedModel);
+
+    // If model ID is 404/unsupported, auto-discover the best live model for this API key and retry once
+    if (response.status === 404) {
+      const liveModels = await fetchAvailableGeminiModels(trimmedKey);
+      const fallbackModel =
+        liveModels.find((m) => m.id === 'gemini-3.8-flash') ||
+        liveModels.find((m) => m.id.includes('flash') && !m.id.includes('lite')) ||
+        liveModels[0];
+      if (fallbackModel && fallbackModel.id !== usedModel) {
+        usedModel = fallbackModel.id;
+        response = await callGeminiModel(usedModel);
+      }
+    }
 
     if (!response.ok) {
       throw new Error(await extractErrorMessage(response));
@@ -372,6 +395,7 @@ async function runSingleProvider(params: {
     const outputTokens = Number(meta.candidatesTokenCount) || 0;
     return {
       chapters,
+      actualModel: usedModel,
       inputTokens,
       outputTokens,
       totalTokens: Number(meta.totalTokenCount) || inputTokens + outputTokens,
@@ -423,6 +447,7 @@ async function runSingleProvider(params: {
   const outputTokens = Number(usageObj.completion_tokens) || 0;
   return {
     chapters,
+    actualModel: cred.model,
     inputTokens,
     outputTokens,
     totalTokens: Number(usageObj.total_tokens) || inputTokens + outputTokens,
@@ -451,7 +476,7 @@ export async function detectChaptersWithAutoFallback(params: {
 
   const configured = ALL_PROVIDERS.filter((p) => {
     const c = configs[p];
-    if (p === 'custom') return Boolean(c.baseUrl?.trim());
+    if (p === 'custom') return Boolean(c.baseUrl?.trim() && c.model.trim());
     return Boolean(c.apiKey.trim());
   });
 
@@ -500,7 +525,7 @@ export async function detectChaptersWithAutoFallback(params: {
         chapters: result.chapters,
         usage: {
           provider: p,
-          model: cred.model,
+          model: result.actualModel,
           inputTokens: result.inputTokens,
           outputTokens: result.outputTokens,
           totalTokens: result.totalTokens,

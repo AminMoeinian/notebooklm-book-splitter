@@ -103,20 +103,6 @@ const PROVIDER_MODELS: Record<AiProvider, Array<{ id: string; label: Record<Lang
         en: 'Gemini 3.8 Flash — Recommended (Fast + Scanned PDF Vision)',
       },
     },
-    {
-      id: 'gemini-3.8-flash-lite',
-      label: {
-        fa: 'Gemini 3.8 Flash-Lite — سبک و پرسرعت',
-        en: 'Gemini 3.8 Flash-Lite — Ultra-fast',
-      },
-    },
-    {
-      id: 'gemini-3.8-pro',
-      label: {
-        fa: 'Gemini 3.8 Pro — حرفه‌ای',
-        en: 'Gemini 3.8 Pro — Pro Reasoning',
-      },
-    },
   ],
   openrouter: [
     {
@@ -189,7 +175,7 @@ const PROVIDER_META: Record<
     keyPlaceholder: 'csk-...',
     btnLabel: { fa: 'دریافت کلید رایگان Cerebras', en: 'Get Free Cerebras Key' },
     note: {
-      fa: 'سهمیه رایگان روزانه ۱ میلیون توکن! یکی از بهترین سرویس‌ها برای فالبک و پردازش سریع.',
+      fa: 'سهمیه رایگان روزانه ۱ میلیون توکن! یکی از بهترین گزینه‌ها برای سرویس پشتیبان و پردازش سریع.',
       en: '1 million free tokens every day! Ideal primary or failover engine.',
     },
   },
@@ -287,6 +273,40 @@ export function SettingsDialog({
     if (open && !dialog.open) dialog.showModal();
     else if (!open && dialog.open) dialog.close();
   }, [open]);
+
+  // Automatically load Google's real available models when Gemini is open with a key
+  useEffect(() => {
+    const key = draftConfigs.gemini.apiKey.trim();
+    if (!open || draftProvider !== 'gemini' || key.length <= 15 || liveGeminiModels.length > 0) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingModels(true);
+    void fetchAvailableGeminiModels(key)
+      .then((models) => {
+        if (cancelled || models.length === 0) return;
+        setLiveGeminiModels(models);
+        setDraftConfigs((prev) => {
+          const cur = prev.gemini.model;
+          if (models.some((m) => m.id === cur)) return prev;
+          const preferred =
+            models.find((m) => m.id === DEFAULT_PROVIDER_CONFIGS.gemini.model) ||
+            models.find((m) => m.id.includes('flash') && !m.id.includes('lite')) ||
+            models[0];
+          if (!preferred) return prev;
+          return {
+            ...prev,
+            gemini: { ...prev.gemini, model: preferred.id },
+          };
+        });
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingModels(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, draftProvider, draftConfigs.gemini.apiKey, liveGeminiModels.length]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -389,7 +409,7 @@ export function SettingsDialog({
   const handleCheckAllKeys = async () => {
     const targets = ALL_PROVIDERS.filter((p) => {
       const c = draftConfigs[p];
-      if (p === 'custom') return Boolean(c.baseUrl?.trim() && c.apiKey.trim());
+      if (p === 'custom') return Boolean(c.baseUrl?.trim() && c.model.trim());
       return Boolean(c.apiKey.trim());
     });
     if (targets.length === 0) return;
@@ -431,7 +451,9 @@ export function SettingsDialog({
   };
 
   const configuredProviders = ALL_PROVIDERS.filter((p) =>
-    p === 'custom' ? Boolean(draftConfigs[p].baseUrl?.trim()) : Boolean(draftConfigs[p].apiKey.trim())
+    p === 'custom'
+      ? Boolean(draftConfigs[p].baseUrl?.trim() && draftConfigs[p].model.trim())
+      : Boolean(draftConfigs[p].apiKey.trim())
   );
 
   const activeHealth = healthMap[draftProvider];
@@ -467,7 +489,7 @@ export function SettingsDialog({
             <Activity size={16} aria-hidden="true" />
             <span>
               {lang === 'fa'
-                ? 'هر سرویس کلید مخصوص خودش را جداگانه ذخیره می‌کند! اگر بیش از ۱ کلید وارد کنید، در صورت قطعی یا شلوغی سرویس اول، برنامه خودکار سراغ سرویس بعدی می‌رود.'
+                ? 'هر سرویس کلید مخصوص خودش را جداگانه ذخیره می‌کند! اگر بیش از ۱ کلید وارد کنید، در صورت قطعی یا شلوغی سرویس اول، برنامه خودکار به سرویس پشتیبان بعدی منتقل می‌شود.'
                 : 'Each provider stores its own key independently! Add 2+ free keys to enable automatic instant failover whenever one provider times out or hits a rate limit.'}
             </span>
           </div>
@@ -502,7 +524,7 @@ export function SettingsDialog({
               const meta = PROVIDER_META[p];
               const isConfigured =
                 p === 'custom'
-                  ? Boolean(draftConfigs[p].baseUrl?.trim() && draftConfigs[p].apiKey.trim())
+                  ? Boolean(draftConfigs[p].baseUrl?.trim() && draftConfigs[p].model.trim())
                   : Boolean(draftConfigs[p].apiKey.trim());
               const h = healthMap[p];
               const isSelected = draftProvider === p;

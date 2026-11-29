@@ -10,7 +10,7 @@ import {
   ExternalLink,
   FileArchive,
   FileText,
-  Globe,
+  Languages,
   Layers,
   Loader2,
   PlayCircle,
@@ -130,6 +130,14 @@ export function App() {
               ...parsed[p],
             };
           }
+        }
+        // Clean up old placeholder custom endpoint if user never provided a key
+        if (base.custom.baseUrl === 'http://localhost:8000/v1' && !base.custom.apiKey.trim()) {
+          base.custom.baseUrl = '';
+          base.custom.model = '';
+        }
+        if (base.gemini.model === 'gemini-3.8-flash-lite') {
+          base.gemini.model = 'gemini-3.8-flash';
         }
       } else {
         // Migrate legacy single Gemini key if present
@@ -462,7 +470,7 @@ export function App() {
 
   const configuredProvidersCount = ALL_PROVIDERS.filter((p) => {
     const c = providerConfigs[p];
-    if (p === 'custom') return Boolean(c.baseUrl?.trim());
+    if (p === 'custom') return Boolean(c.baseUrl?.trim() && c.model.trim());
     return Boolean(c.apiKey.trim());
   }).length;
 
@@ -749,11 +757,14 @@ export function App() {
 
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="lang-pill-btn"
+              aria-label={lang === 'fa' ? 'Switch language to English' : 'تغییر زبان به فارسی'}
               onClick={() => setLang((prev) => (prev === 'fa' ? 'en' : 'fa'))}
             >
-              <Globe size={15} aria-hidden="true" />
-              <span>{t.langToggle}</span>
+              <Languages size={15} aria-hidden="true" />
+              <span className={`lang-code ${lang === 'fa' ? 'is-active' : ''}`}>فا</span>
+              <span className="lang-sep">/</span>
+              <span className={`lang-code ${lang === 'en' ? 'is-active' : ''}`}>EN</span>
             </button>
           </div>
         </div>
@@ -991,7 +1002,7 @@ export function App() {
                       <CheckCircle2 size={16} aria-hidden="true" />
                       <span>
                         {lang === 'fa'
-                          ? `فالبک خودکار فعال است (${configuredProvidersCount} سرویس آماده — اولویت: ${primaryProvider.toUpperCase()})`
+                          ? `سرویس پشتیبان خودکار فعال است (${configuredProvidersCount} سرویس آماده — اولویت: ${primaryProvider.toUpperCase()})`
                           : `Smart auto-failover active across ${configuredProvidersCount} providers (Primary: ${primaryProvider.toUpperCase()})`}
                       </span>
                     </div>

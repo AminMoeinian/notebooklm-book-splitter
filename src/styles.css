@@ -1831,3 +1831,43 @@ dialog.app-dialog-xl {
 .health-row.is-err strong {
   color: var(--danger);
 }
+
+/* ==================== Bilingual Language Pill Button ==================== */
+.lang-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.36rem 0.72rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.lang-pill-btn:hover {
+  border-color: var(--wj-teal);
+  background: var(--teal-soft);
+  color: var(--text);
+}
+
+.lang-pill-btn svg {
+  color: var(--teal);
+}
+
+.lang-code {
+  padding: 0.05rem 0.32rem;
+  border-radius: 999px;
+}
+
+.lang-code.is-active {
+  background: var(--wj-navy);
+  color: #ffffff;
+}
+
+.lang-sep {
+  opacity: 0.4;
+}
