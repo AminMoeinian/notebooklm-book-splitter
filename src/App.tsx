@@ -248,6 +248,7 @@ export function App() {
   const [activeSplitMethod, setActiveSplitMethod] = useState<ActiveSplitMethod>(null);
   const [splitCache, setSplitCache] = useState<Record<string, CachedSplitResult>>({});
   const [activeCacheKey, setActiveCacheKey] = useState<string | null>(null);
+  const [autoFailover, setAutoFailover] = useState(true);
   const aiAbortRef = useRef<AbortController | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfileRecord | null>(null);
   const [extensionConnected, setExtensionConnected] = useState(false);
@@ -874,6 +875,7 @@ export function App() {
         mode,
         context: ctx,
         signal: controller.signal,
+        disableFallback: !autoFailover,
         onAttempt: (attemptProvider, attemptModel, idx, total) => {
           const payloadTag =
             ctx.isLikelyScanned && attemptProvider === 'gemini'
@@ -1150,6 +1152,9 @@ export function App() {
   const currentStep = !pdfMeta ? 1 : exportDone ? 3 : 2;
   const mapTones = ['tone-navy', 'tone-teal', 'tone-sky'] as const;
 
+  const activeCachedEntry = activeCacheKey ? splitCache[activeCacheKey] : undefined;
+  const activeAiProvider = activeCachedEntry?.provider;
+
   const activeMethodLabel = (() => {
     switch (activeSplitMethod) {
       case 'bookmarks':
@@ -1157,9 +1162,21 @@ export function App() {
       case 'local-scan':
         return lang === 'fa' ? 'اسکن هوشمند محلی (رایگان)' : 'Free Local Scan';
       case 'ai-chapters':
-        return lang === 'fa' ? 'تشخیص فصل با هوش مصنوعی' : 'AI Chapter Detection';
+        return activeAiProvider
+          ? lang === 'fa'
+            ? `تشخیص فصل AI (${activeAiProvider.toUpperCase()})`
+            : `AI Chapters (${activeAiProvider.toUpperCase()})`
+          : lang === 'fa'
+            ? 'تشخیص فصل با هوش مصنوعی'
+            : 'AI Chapter Detection';
       case 'ai-topics':
-        return lang === 'fa' ? 'دسته‌بندی موضوعی با هوش مصنوعی' : 'AI Topic Grouping';
+        return activeAiProvider
+          ? lang === 'fa'
+            ? `دسته‌بندی موضوعی AI (${activeAiProvider.toUpperCase()})`
+            : `AI Topics (${activeAiProvider.toUpperCase()})`
+          : lang === 'fa'
+            ? 'دسته‌بندی موضوعی با هوش مصنوعی'
+            : 'AI Topic Grouping';
       case 'fixed':
         return lang === 'fa' ? `تقسیم صفحه‌ای (هر ${pagesPerChunk} صفحه)` : `Fixed Chunks (${pagesPerChunk} pages)`;
       case 'saved':
@@ -1448,14 +1465,61 @@ export function App() {
                       );
                     })}
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setSettingsOpen(true)}
-                  >
-                    <Settings size={14} aria-hidden="true" />
-                    <span>{lang === 'fa' ? 'مدیریت کلیدها' : 'Manage Keys'}</span>
-                  </button>
+                  <div className="row-actions">
+                    <button
+                      type="button"
+                      className="btn btn-teal btn-sm"
+                      disabled={Boolean(aiStatus)}
+                      onClick={() =>
+                        void handleAiDetect(
+                          activeSplitMethod === 'ai-topics' ? 'ai-topics' : 'ai-chapters'
+                        )
+                      }
+                    >
+                      <PlayCircle size={14} aria-hidden="true" />
+                      <span>
+                        {lang === 'fa'
+                          ? `شروع پردازش با ${primaryProvider.toUpperCase()}`
+                          : `Run with ${primaryProvider.toUpperCase()}`}
+                      </span>
+                    </button>
+                    {configuredProvidersCount >= 2 && (
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${autoFailover ? 'btn-secondary' : 'btn-ghost'}`}
+                        aria-pressed={autoFailover}
+                        title={
+                          lang === 'fa'
+                            ? autoFailover
+                              ? 'در صورت خطای این سرویس، خودکار به سرویس بعدی می‌رود (برای مقایسه دقیق مدل‌ها خاموشش کنید)'
+                              : 'فقط همین سرویس انتخابی اجرا می‌شود (بدون رفتن به سرویس‌های دیگر)'
+                            : autoFailover
+                              ? 'Automatically falls back to another provider on error (turn off to strictly test one model)'
+                              : 'Strict mode: runs ONLY the selected provider'
+                        }
+                        onClick={() => setAutoFailover((prev) => !prev)}
+                      >
+                        <ShieldCheck size={14} aria-hidden="true" />
+                        <span>
+                          {lang === 'fa'
+                            ? autoFailover
+                              ? 'پشتیبان خودکار: روشن'
+                              : 'فقط همین مدل'
+                            : autoFailover
+                              ? 'Failover: ON'
+                              : 'Single Model'}
+                        </span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setSettingsOpen(true)}
+                    >
+                      <Settings size={14} aria-hidden="true" />
+                      <span>{lang === 'fa' ? 'مدیریت کلیدها' : 'Manage Keys'}</span>
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -1514,8 +1578,12 @@ export function App() {
 
                 <button
                   type="button"
-                  className={`method-card is-ai ${activeSplitMethod === 'ai-chapters' ? 'is-active' : ''}`}
-                  aria-pressed={activeSplitMethod === 'ai-chapters'}
+                  className={`method-card is-ai ${
+                    activeSplitMethod === 'ai-chapters' && activeAiProvider === primaryProvider
+                      ? 'is-active'
+                      : ''
+                  }`}
+                  aria-pressed={activeSplitMethod === 'ai-chapters' && activeAiProvider === primaryProvider}
                   disabled={Boolean(aiStatus)}
                   onClick={() => void handleAiDetect('ai-chapters')}
                 >
@@ -1528,13 +1596,13 @@ export function App() {
                       )}
                       <span>{t.modeAiChapters}</span>
                     </span>
-                    {activeSplitMethod === 'ai-chapters' ? (
+                    {activeSplitMethod === 'ai-chapters' && activeAiProvider === primaryProvider ? (
                       <span className="method-active-pill">
                         <Check size={12} aria-hidden="true" />
-                        <span>{lang === 'fa' ? 'فعال' : 'Active'}</span>
+                        <span>{activeAiProvider.toUpperCase()}</span>
                       </span>
                     ) : (
-                      <span className="method-ai-tag">AI</span>
+                      <span className="method-ai-tag">{primaryProvider.toUpperCase()}</span>
                     )}
                   </span>
                   <span className="method-card-desc">{t.modeAiChaptersDesc}</span>
@@ -1542,8 +1610,12 @@ export function App() {
 
                 <button
                   type="button"
-                  className={`method-card is-ai ${activeSplitMethod === 'ai-topics' ? 'is-active' : ''}`}
-                  aria-pressed={activeSplitMethod === 'ai-topics'}
+                  className={`method-card is-ai ${
+                    activeSplitMethod === 'ai-topics' && activeAiProvider === primaryProvider
+                      ? 'is-active'
+                      : ''
+                  }`}
+                  aria-pressed={activeSplitMethod === 'ai-topics' && activeAiProvider === primaryProvider}
                   disabled={Boolean(aiStatus)}
                   onClick={() => void handleAiDetect('ai-topics')}
                 >
@@ -1552,13 +1624,13 @@ export function App() {
                       <Sparkles size={16} aria-hidden="true" />
                       <span>{t.modeAiTopics}</span>
                     </span>
-                    {activeSplitMethod === 'ai-topics' ? (
+                    {activeSplitMethod === 'ai-topics' && activeAiProvider === primaryProvider ? (
                       <span className="method-active-pill">
                         <Check size={12} aria-hidden="true" />
-                        <span>{lang === 'fa' ? 'فعال' : 'Active'}</span>
+                        <span>{activeAiProvider.toUpperCase()}</span>
                       </span>
                     ) : (
-                      <span className="method-ai-tag">AI</span>
+                      <span className="method-ai-tag">{primaryProvider.toUpperCase()}</span>
                     )}
                   </span>
                   <span className="method-card-desc">{t.modeAiTopicsDesc}</span>

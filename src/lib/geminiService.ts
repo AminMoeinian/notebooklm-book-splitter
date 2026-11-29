@@ -388,11 +388,17 @@ Extract the clean JSON list of ${
 }
 
 function parseChaptersJson(rawText: string, totalPages: number, mode: GeminiSplitMode): ChapterItem[] {
+  const cleaned = rawText
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
   let parsed: { chapters?: RawChapter[] };
   try {
-    parsed = JSON.parse(rawText);
+    parsed = JSON.parse(cleaned);
   } catch {
-    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
     if (!jsonMatch) throw new Error('Could not parse JSON returned by the model.');
     parsed = JSON.parse(jsonMatch[0]);
   }
@@ -554,28 +560,37 @@ async function runSingleProvider(params: {
     headers['X-Title'] = 'NotebookLM Book Splitter';
   }
 
-  const callOpenAiModel = (targetModel: string) =>
-    fetchWithTimeout(
+  const callOpenAiModel = (targetModel: string, useJsonFormat = true) => {
+    const payload: Record<string, unknown> = {
+      model: targetModel,
+      temperature: 0.1,
+      messages: [
+        { role: 'system', content: systemInstruction },
+        { role: 'user', content: buildCompactTextPayload(context, mode) },
+      ],
+    };
+    if (useJsonFormat) {
+      payload.response_format = { type: 'json_object' };
+    }
+    return fetchWithTimeout(
       endpoint,
       {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          model: targetModel,
-          temperature: 0.1,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: systemInstruction },
-            { role: 'user', content: buildCompactTextPayload(context, mode) },
-          ],
-        }),
+        body: JSON.stringify(payload),
       },
       timeoutMs ?? 25000,
       signal
     );
+  };
 
   let usedModel = cred.model;
-  let response = await callOpenAiModel(usedModel);
+  let response = await callOpenAiModel(usedModel, true);
+
+  // Some reasoning/free models (e.g., Qwen3 on Groq or OpenRouter free tier) reject response_format=json_object with 400
+  if (response.status === 400) {
+    response = await callOpenAiModel(usedModel, false);
+  }
 
   // If the selected model was deprecated/not found, auto-pick a live model from this provider and retry once
   if (
@@ -586,7 +601,7 @@ async function runSingleProvider(params: {
     const alt = liveModels.find((m) => m.id !== usedModel);
     if (alt) {
       usedModel = alt.id;
-      response = await callOpenAiModel(usedModel);
+      response = await callOpenAiModel(usedModel, false);
     }
   }
 
@@ -628,9 +643,10 @@ export async function detectChaptersWithAutoFallback(params: {
   mode: GeminiSplitMode;
   context: GeminiBookContext;
   signal?: AbortSignal;
+  disableFallback?: boolean;
   onAttempt?: (provider: AiProvider, model: string, attemptIndex: number, totalCandidates: number) => void;
 }): Promise<AiDetectionResult> {
-  const { primaryProvider, configs, healthMap, mode, context, signal, onAttempt } = params;
+  const { primaryProvider, configs, healthMap, mode, context, signal, disableFallback, onAttempt } = params;
 
   const configured = ALL_PROVIDERS.filter((p) => {
     const c = configs[p];
@@ -642,21 +658,25 @@ export async function detectChaptersWithAutoFallback(params: {
     throw new Error('No AI provider API key is configured.');
   }
 
-  const ordered: AiProvider[] = [
-    ...(configured.includes(primaryProvider) ? [primaryProvider] : []),
-    ...configured
-      .filter((p) => p !== primaryProvider)
-      .sort((a, b) => {
-        const ha = healthMap[a];
-        const hb = healthMap[b];
-        if (ha?.ok && !hb?.ok) return -1;
-        if (!ha?.ok && hb?.ok) return 1;
-        return (ha?.latencyMs ?? 99999) - (hb?.latencyMs ?? 99999);
-      }),
-  ];
+  const ordered: AiProvider[] = disableFallback
+    ? configured.includes(primaryProvider)
+      ? [primaryProvider]
+      : [configured[0]]
+    : [
+        ...(configured.includes(primaryProvider) ? [primaryProvider] : []),
+        ...configured
+          .filter((p) => p !== primaryProvider)
+          .sort((a, b) => {
+            const ha = healthMap[a];
+            const hb = healthMap[b];
+            if (ha?.ok && !hb?.ok) return -1;
+            if (!ha?.ok && hb?.ok) return 1;
+            return (ha?.latencyMs ?? 99999) - (hb?.latencyMs ?? 99999);
+          }),
+      ];
 
-  // If the PDF is scanned, prioritize Gemini first because it supports Vision
-  if (context.isLikelyScanned && ordered.includes('gemini')) {
+  // If the PDF is scanned and fallback is allowed, prioritize Gemini first because it supports Vision
+  if (!disableFallback && context.isLikelyScanned && ordered.includes('gemini')) {
     const idx = ordered.indexOf('gemini');
     ordered.splice(idx, 1);
     ordered.unshift('gemini');
