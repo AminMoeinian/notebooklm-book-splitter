@@ -378,16 +378,20 @@ async function runSingleProvider(params: {
     let usedModel = cred.model;
     let response = await callGeminiModel(usedModel);
 
-    // If model ID is 404/unsupported, auto-discover the best live model for this API key and retry once
-    if (response.status === 404) {
+    // If model is 404 (unsupported) or 503/429 (high demand / rate limit), try up to 2 alternative live Gemini models
+    if (response.status === 404 || response.status === 503 || response.status === 429) {
       const liveModels = await fetchAvailableGeminiModels(trimmedKey);
-      const fallbackModel =
-        liveModels.find((m) => m.id === 'gemini-3.8-flash') ||
-        liveModels.find((m) => m.id.includes('flash') && !m.id.includes('lite')) ||
-        liveModels[0];
-      if (fallbackModel && fallbackModel.id !== usedModel) {
-        usedModel = fallbackModel.id;
+      const others = liveModels.filter((m) => m.id !== usedModel);
+      const rankedCandidates = [
+        ...others.filter((m) => m.id.includes('flash')),
+        ...others.filter((m) => !m.id.includes('flash') && m.id.includes('pro')),
+        ...others.filter((m) => !m.id.includes('flash') && !m.id.includes('pro')),
+      ].slice(0, 2);
+
+      for (const candidate of rankedCandidates) {
+        usedModel = candidate.id;
         response = await callGeminiModel(usedModel);
+        if (response.ok) break;
       }
     }
 
