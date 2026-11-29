@@ -144,6 +144,10 @@ export async function checkProviderHealth(
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         cred.model
       )}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
+      const testGenConfig: Record<string, unknown> = { maxOutputTokens: 64 };
+      if (cred.model.includes('gemini-3')) {
+        testGenConfig.thinkingConfig = { thinkingLevel: 'low' };
+      }
       const response = await fetchWithTimeout(
         endpoint,
         {
@@ -151,7 +155,7 @@ export async function checkProviderHealth(
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: 'OK' }] }],
-            generationConfig: { maxOutputTokens: 8 },
+            generationConfig: testGenConfig,
           }),
         },
         15000
@@ -300,6 +304,7 @@ async function runSingleProvider(params: {
   cred: { apiKey: string; model: string; baseUrl?: string };
   mode: GeminiSplitMode;
   context: GeminiBookContext;
+  timeoutMs?: number;
 }): Promise<{
   chapters: ChapterItem[];
   actualModel: string;
@@ -307,7 +312,7 @@ async function runSingleProvider(params: {
   outputTokens: number;
   totalTokens: number;
 }> {
-  const { provider, cred, mode, context } = params;
+  const { provider, cred, mode, context, timeoutMs } = params;
   const trimmedKey = cred.apiKey.trim();
   const systemInstruction = buildSystemPrompt(context.totalPages, mode);
 
@@ -325,11 +330,10 @@ async function runSingleProvider(params: {
       parts.push({ text: buildCompactTextPayload(context, mode) });
     }
 
-    const requestBody = JSON.stringify({
-      systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents: [{ role: 'user', parts }],
-      generationConfig: {
+    const callGeminiModel = (targetModel: string) => {
+      const generationConfig: Record<string, unknown> = {
         temperature: 0.1,
+        maxOutputTokens: 8192,
         responseMimeType: 'application/json',
         responseSchema: {
           type: 'OBJECT',
@@ -349,21 +353,27 @@ async function runSingleProvider(params: {
           },
           required: ['chapters'],
         },
-      },
-    });
+      };
+      if (targetModel.includes('gemini-3')) {
+        generationConfig.thinkingConfig = { thinkingLevel: 'low' };
+      }
 
-    const callGeminiModel = (targetModel: string) =>
-      fetchWithTimeout(
+      return fetchWithTimeout(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
           targetModel
         )}:generateContent?key=${encodeURIComponent(trimmedKey)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: requestBody,
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [{ role: 'user', parts }],
+            generationConfig,
+          }),
         },
-        25000
+        timeoutMs ?? 60000
       );
+    };
 
     let usedModel = cred.model;
     let response = await callGeminiModel(usedModel);
@@ -430,7 +440,7 @@ async function runSingleProvider(params: {
         ],
       }),
     },
-    22000
+    timeoutMs ?? 25000
   );
 
   if (!response.ok) {
@@ -519,6 +529,7 @@ export async function detectChaptersWithAutoFallback(params: {
         cred,
         mode,
         context,
+        timeoutMs: ordered.length === 1 ? 60000 : 30000,
       });
 
       return {
