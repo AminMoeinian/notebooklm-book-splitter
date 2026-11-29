@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Notebook Assistant</title>
+    <style>
+      body {
+        width: 300px;
+        margin: 0;
+        padding: 14px;
+        font-family: system-ui, -apple-system, sans-serif;
+        color: #0f172a;
+        background: #f8fafc;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-top: 3px solid #002b49;
+        border-radius: 12px;
+        padding: 12px;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 15px;
+        color: #002b49;
+      }
+      p {
+        margin: 0 0 12px;
+        font-size: 12.5px;
+        color: #475569;
+        line-height: 1.5;
+      }
+      .status {
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: #e6f8f6;
+        color: #00756d;
+        font-size: 12px;
+        font-weight: 600;
+        margin-bottom: 12px;
+      }
+      .actions {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      button {
+        border: none;
+        border-radius: 8px;
+        padding: 9px 12px;
+        font-weight: 600;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .primary {
+        background: #002b49;
+        color: #fff;
+      }
+      .teal {
+        background: #00a99d;
+        color: #fff;
+      }
+      .ghost {
+        background: #f1f5f9;
+        color: #334155;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Notebook Assistant</h1>
+      <p>Send split chapters & Knowledge Maps directly into Google NotebookLM.</p>
+      <div id="queue-status" class="status">Checking queue...</div>
+      <div class="actions">
+        <button id="open-app" class="primary" type="button">Open Notebook Assistant</button>
+        <button id="open-nlm" class="teal" type="button">Open Google NotebookLM</button>
+        <button id="clear-queue" class="ghost" type="button" hidden>Clear Pending Files</button>
+      </div>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

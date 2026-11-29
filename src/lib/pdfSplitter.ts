@@ -259,3 +259,128 @@ export async function exportChaptersAsZip(params: {
   const zipBlob = await zip.generateAsync({ type: 'blob' });
   triggerDownload(zipBlob, `${safeFolder}_NotebookAssistant.zip`);
 }
+
+export interface DirectSendFilePayload {
+  name: string;
+  mimeType: string;
+  base64: string;
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function utf8ToBase64(text: string): string {
+  return uint8ToBase64(new TextEncoder().encode(text));
+}
+
+export async function buildFilesForDirectSend(params: {
+  sourceBytes: Uint8Array | null;
+  pdfDoc: PdfJsDocument | null;
+  originalFileName: string;
+  citation: DocumentCitation;
+  chapters: ChapterItem[];
+  namingFormat: NamingFormat;
+  exportFormat: ExportFormat;
+  lang: Language;
+  onProgress?: (progress: ExportProgress) => void;
+}): Promise<DirectSendFilePayload[]> {
+  const {
+    sourceBytes,
+    pdfDoc,
+    originalFileName,
+    citation,
+    chapters,
+    namingFormat,
+    exportFormat,
+    lang,
+    onProgress,
+  } = params;
+
+  const selected = chapters.filter((c) => c.selected);
+  if (selected.length === 0) return [];
+
+  const hasPdfSource = Boolean(sourceBytes);
+  const includePdf = hasPdfSource && (exportFormat === 'pdf' || exportFormat === 'both');
+  const includeMarkdown = !hasPdfSource || exportFormat === 'markdown' || exportFormat === 'both';
+
+  const sourceDoc =
+    includePdf && sourceBytes
+      ? await PDFDocument.load(sourceBytes, { ignoreEncryption: true })
+      : null;
+
+  const bookBaseName = originalFileName.replace(/\.(pdf|epub|docx|pptx)$/i, '');
+  const padWidth = selected.length >= 100 ? 3 : 2;
+  const payloads: DirectSendFilePayload[] = [];
+  const descriptors: ChapterExportDescriptor[] = [];
+
+  for (let i = 0; i < selected.length; i++) {
+    const ch = selected[i];
+    onProgress?.({ current: i + 1, total: selected.length, currentTitle: ch.title });
+
+    let primaryFileName = '';
+    if (includePdf && sourceDoc) {
+      const pdfBytes = await extractRangeBytes(sourceDoc, ch.startPage, ch.endPage);
+      const pdfFileName = formatChapterFileName({
+        indexNumber: i + 1,
+        padWidth,
+        chapterTitle: ch.title,
+        bookBaseName,
+        format: namingFormat,
+        lang,
+        ext: 'pdf',
+      });
+      payloads.push({
+        name: pdfFileName,
+        mimeType: 'application/pdf',
+        base64: uint8ToBase64(pdfBytes),
+      });
+      primaryFileName = pdfFileName;
+    }
+
+    const mdText =
+      ch.markdownContent ||
+      (pdfDoc ? await extractPdfRangeMarkdown(pdfDoc, ch) : `# ${ch.title}`);
+
+    if (includeMarkdown) {
+      const mdFileName = formatChapterFileName({
+        indexNumber: i + 1,
+        padWidth,
+        chapterTitle: ch.title,
+        bookBaseName,
+        format: namingFormat,
+        lang,
+        ext: 'md',
+      });
+      payloads.push({
+        name: mdFileName,
+        mimeType: 'text/markdown',
+        base64: utf8ToBase64(mdText),
+      });
+      if (!primaryFileName) primaryFileName = mdFileName;
+    }
+
+    descriptors.push({ chapter: ch, fileName: primaryFileName, markdownText: mdText });
+    await new Promise((r) => setTimeout(r, 0));
+  }
+
+  const masterMapMd = buildMasterMapMarkdown({
+    bookTitle: citation.title || bookBaseName,
+    citation,
+    items: descriptors,
+    lang,
+  });
+
+  payloads.unshift({
+    name: '00 - Master Map & Relationships.md',
+    mimeType: 'text/markdown',
+    base64: utf8ToBase64(masterMapMd),
+  });
+
+  return payloads;
+}

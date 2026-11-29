@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "Notebook Assistant — Direct to NotebookLM",
+  "version": "1.0.0",
+  "description": "Send split PDF chapters, Markdown files, and Knowledge Maps from Notebook Assistant directly into Google NotebookLM with one click.",
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://notebooklm.google.com/*",
+    "https://aminmoeinian.github.io/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Notebook Assistant"
+  },
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://aminmoeinian.github.io/*",
+        "http://127.0.0.1/*",
+        "http://localhost/*"
+      ],
+      "js": ["bridge.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://notebooklm.google.com/*"],
+      "js": ["notebooklm-injector.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

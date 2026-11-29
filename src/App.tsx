@@ -18,6 +18,7 @@ import {
   Quote,
   Save,
   Scissors,
+  Send,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -59,7 +60,11 @@ import {
   detectChaptersWithAutoFallback,
   type GeminiSplitMode,
 } from './lib/geminiService';
-import { downloadSingleChapter, exportChaptersAsZip } from './lib/pdfSplitter';
+import {
+  buildFilesForDirectSend,
+  downloadSingleChapter,
+  exportChaptersAsZip,
+} from './lib/pdfSplitter';
 import { generateSampleBookPdf } from './lib/samplePdf';
 import { ChapterTable } from './components/ChapterTable';
 import { SettingsDialog } from './components/SettingsDialog';
@@ -67,6 +72,7 @@ import { PromptsDialog } from './components/PromptsDialog';
 import { LibraryDialog } from './components/LibraryDialog';
 import { UsageReportDialog } from './components/UsageReportDialog';
 import { CitationDialog } from './components/CitationDialog';
+import { DirectSendDialog } from './components/DirectSendDialog';
 
 const STORAGE_LANG = 'nlm_splitter_lang';
 const STORAGE_PROVIDER = 'nlm_splitter_ai_provider';
@@ -190,6 +196,8 @@ export function App() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const [citationOpen, setCitationOpen] = useState(false);
+  const [directSendOpen, setDirectSendOpen] = useState(false);
+  const [extensionConnected, setExtensionConnected] = useState(false);
 
   const [lastUsageReport, setLastUsageReport] = useState<AiUsageReport | null>(null);
   const [cumulativeUsage, setCumulativeUsage] = useState<CumulativeUsageStats>(() => {
@@ -263,6 +271,28 @@ export function App() {
       // Ignore
     }
   }, [lang]);
+
+  useEffect(() => {
+    if (document.documentElement.dataset.notebookAssistantExt) {
+      setExtensionConnected(true);
+    }
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window) return;
+      if (event.data?.type === 'NA_EXT_PONG') {
+        setExtensionConnected(true);
+      }
+      if (event.data?.type === 'NA_EXT_SEND_RESULT') {
+        if (event.data.ok) {
+          setExportDone(true);
+        } else if (event.data.error) {
+          setErrorMsg(String(event.data.error));
+        }
+      }
+    };
+    window.addEventListener('message', onMessage);
+    window.postMessage({ type: 'NA_WEB_PING' }, '*');
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -770,6 +800,42 @@ export function App() {
         onProgress: setExportProgress,
       });
       setExportDone(true);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExportProgress(null);
+    }
+  };
+
+  const handleDirectSendToNotebookLM = async () => {
+    if (!pdfMeta) return;
+    if (!extensionConnected) {
+      setDirectSendOpen(true);
+      return;
+    }
+    setErrorMsg(null);
+    setExportDone(false);
+    try {
+      const files = await buildFilesForDirectSend({
+        sourceBytes: pdfBytesRef.current,
+        pdfDoc: pdfDocRef.current,
+        originalFileName: pdfMeta.fileName,
+        citation: pdfMeta.citation,
+        chapters,
+        namingFormat,
+        exportFormat,
+        lang,
+        onProgress: setExportProgress,
+      });
+      if (files.length === 0) return;
+      window.postMessage(
+        {
+          type: 'NA_WEB_SEND_FILES',
+          bookTitle: pdfMeta.citation.title || pdfMeta.fileName,
+          files,
+        },
+        '*'
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1455,15 +1521,23 @@ export function App() {
                     <span>{t.exportZipBtn(selectedCount)}</span>
                   </button>
 
-                  <a
-                    href="https://notebooklm.google.com/"
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
                     className="btn btn-primary btn-lg"
+                    disabled={selectedCount === 0 || Boolean(exportProgress) || Boolean(aiStatus)}
+                    onClick={() => void handleDirectSendToNotebookLM()}
                   >
-                    <span>{t.openNotebookLmBtn}</span>
-                    <ExternalLink size={16} aria-hidden="true" />
-                  </a>
+                    <Send size={16} aria-hidden="true" />
+                    <span>
+                      {extensionConnected
+                        ? lang === 'fa'
+                          ? 'ارسال مستقیم به NotebookLM ✅'
+                          : 'Send Directly to NotebookLM ✅'
+                        : lang === 'fa'
+                          ? 'ارسال مستقیم (افزونه / Drive)'
+                          : 'Direct Send (Extension / Drive)'}
+                    </span>
+                  </button>
                 </div>
               </div>
             </section>
@@ -1575,6 +1649,15 @@ export function App() {
           onChangeCitation={handleUpdateCitation}
         />
       )}
+
+      <DirectSendDialog
+        open={directSendOpen}
+        onClose={() => setDirectSendOpen(false)}
+        lang={lang}
+        extensionConnected={extensionConnected}
+        hasReadyBook={Boolean(pdfMeta && selectedCount > 0)}
+        onTriggerDirectSend={() => void handleDirectSendToNotebookLM()}
+      />
     </>
   );
 }
