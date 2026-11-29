@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/i18n.ts","./src/main.tsx","./src/types.ts","./src/vite-env.d.ts","./src/components/chaptertable.tsx","./src/components/promptsdialog.tsx","./src/components/settingsdialog.tsx","./src/lib/geminiservice.ts","./src/lib/pdfanalyzer.ts","./src/lib/pdfsplitter.ts"],"version":"5.9.3"}
