@@ -15,65 +15,165 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import type { GeminiModel, Language, RemoteGeminiModel, ThemePreference } from '../types';
+import type { AiProvider, GeminiModel, Language, RemoteGeminiModel, ThemePreference } from '../types';
 import { translations } from '../i18n';
 import {
-  DEFAULT_GEMINI_MODEL,
+  DEFAULT_MODELS,
   fetchAvailableGeminiModels,
-  testGeminiConnection,
+  testAiConnection,
 } from '../lib/geminiService';
 
 interface SettingsDialogProps {
   open: boolean;
   onClose: () => void;
   lang: Language;
+  provider: AiProvider;
   apiKey: string;
   model: GeminiModel;
   theme: ThemePreference;
-  onSave: (next: { apiKey: string; model: GeminiModel; theme: ThemePreference }) => void;
+  onSave: (next: {
+    provider: AiProvider;
+    apiKey: string;
+    model: GeminiModel;
+    theme: ThemePreference;
+  }) => void;
 }
 
-const STATIC_MODELS: Array<{ id: string; label: Record<Language, string> }> = [
+const PROVIDER_MODELS: Record<AiProvider, Array<{ id: string; label: Record<Language, string> }>> = {
+  gemini: [
+    {
+      id: 'gemini-3.8-flash',
+      label: {
+        fa: 'Gemini 3.8 Flash — پیشنهادی (سریع، دقیق و پشتیبانی از کتاب اسکن‌شده)',
+        en: 'Gemini 3.8 Flash — Recommended (Fast, accurate & scanned PDF Vision)',
+      },
+    },
+    {
+      id: 'gemini-3.8-flash-lite',
+      label: {
+        fa: 'Gemini 3.8 Flash-Lite — فوق‌سریع و سبک',
+        en: 'Gemini 3.8 Flash-Lite — Ultra-fast & lightweight',
+      },
+    },
+    {
+      id: 'gemini-3.8-pro',
+      label: {
+        fa: 'Gemini 3.8 Pro — حرفه‌ای (بالاترین دقت)',
+        en: 'Gemini 3.8 Pro — Highest reasoning accuracy',
+      },
+    },
+  ],
+  groq: [
+    {
+      id: 'llama-3.3-70b-versatile',
+      label: {
+        fa: 'Llama 3.3 70B (متن‌باز رایگان — فوق‌سریع و بسیار دقیق)',
+        en: 'Llama 3.3 70B (Free Open-Source — Ultra-fast & very accurate)',
+      },
+    },
+    {
+      id: 'qwen/qwen3-32b',
+      label: {
+        fa: 'Qwen 3 32B (متن‌باز رایگان — عالی برای فارسی و انگلیسی)',
+        en: 'Qwen 3 32B (Free Open-Source — Great for Persian & English)',
+      },
+    },
+    {
+      id: 'llama-3.1-8b-instant',
+      label: {
+        fa: 'Llama 3.1 8B Instant (متن‌باز رایگان — بسیار سبک)',
+        en: 'Llama 3.1 8B Instant (Free Open-Source — Instant speed)',
+      },
+    },
+  ],
+  openrouter: [
+    {
+      id: 'meta-llama/llama-3.3-70b-instruct:free',
+      label: {
+        fa: 'Llama 3.3 70B Free (متن‌باز رایگان OpenRouter)',
+        en: 'Llama 3.3 70B Free (OpenRouter Open-Source)',
+      },
+    },
+    {
+      id: 'qwen/qwen3-235b-a22b:free',
+      label: {
+        fa: 'Qwen 3 235B Free (متن‌باز رایگان — عالی برای فارسی)',
+        en: 'Qwen 3 235B Free (Open-Source — Strong Persian & English)',
+      },
+    },
+    {
+      id: 'deepseek/deepseek-r1:free',
+      label: {
+        fa: 'DeepSeek R1 Free (متن‌باز رایگان OpenRouter)',
+        en: 'DeepSeek R1 Free (OpenRouter Open-Source)',
+      },
+    },
+  ],
+};
+
+const PROVIDER_INFO: Record<
+  AiProvider,
   {
-    id: DEFAULT_GEMINI_MODEL,
-    label: {
-      fa: 'Gemini 3.8 Flash — پیشنهادی (جدیدترین، سریع، دقیق و چندرسانه‌ای)',
-      en: 'Gemini 3.8 Flash — Recommended (Latest, fast, accurate & multimodal)',
+    name: Record<Language, string>;
+    url: string;
+    keyPlaceholder: string;
+    btnLabel: Record<Language, string>;
+    note: Record<Language, string>;
+  }
+> = {
+  gemini: {
+    name: { fa: 'Google Gemini', en: 'Google Gemini' },
+    url: 'https://aistudio.google.com/apikey',
+    keyPlaceholder: 'AIzaSy... or AQ....',
+    btnLabel: {
+      fa: 'دریافت کلید رایگان از Google AI Studio',
+      en: 'Get Free Key from Google AI Studio',
+    },
+    note: {
+      fa: 'بهترین گزینه برای کتاب‌های اسکن‌شده (دارای Gemini Vision). بدون نیاز به کارت بانکی.',
+      en: 'Best for scanned PDFs (multimodal Vision). Free tier requires no credit card.',
     },
   },
-  {
-    id: 'gemini-3.8-pro',
-    label: {
-      fa: 'Gemini 3.8 Pro — حرفه‌ای (بالاترین دقت برای کتاب‌های سنگین و اسکن‌شده)',
-      en: 'Gemini 3.8 Pro — Pro Reasoning (Best for complex & scanned textbooks)',
+  groq: {
+    name: { fa: 'Groq (متن‌باز رایگان)', en: 'Groq (Free Open-Source)' },
+    url: 'https://console.groq.com/keys',
+    keyPlaceholder: 'gsk_...',
+    btnLabel: {
+      fa: 'دریافت کلید رایگان از Groq Console',
+      en: 'Get Free Key from Groq Console',
+    },
+    note: {
+      fa: 'مدل‌های متن‌باز رایگان (Llama 3.3 / Qwen) با سرعت فوق‌العاده بالا (۲ ثانیه برای کل کتاب!).',
+      en: 'Free open-source models (Llama 3.3 / Qwen) at blazing speed (~2 seconds per book!).',
     },
   },
-  {
-    id: 'gemini-3.8-flash-lite',
-    label: {
-      fa: 'Gemini 3.8 Flash-Lite — فوق‌سریع و سبک',
-      en: 'Gemini 3.8 Flash-Lite — Ultra-fast & lightweight',
+  openrouter: {
+    name: { fa: 'OpenRouter (متن‌باز رایگان)', en: 'OpenRouter (Free Open-Source)' },
+    url: 'https://openrouter.ai/keys',
+    keyPlaceholder: 'sk-or-v1-...',
+    btnLabel: {
+      fa: 'دریافت کلید رایگان از OpenRouter',
+      en: 'Get Free Key from OpenRouter',
+    },
+    note: {
+      fa: 'دسترسی رایگان به مدل‌های متن‌باز قدرتمند (:free) مثل Llama 3.3، Qwen و DeepSeek.',
+      en: 'Free access to top open-source (:free) models like Llama 3.3, Qwen, and DeepSeek.',
     },
   },
-  {
-    id: 'gemini-2.5-pro',
-    label: {
-      fa: 'Gemini 2.5 Pro — نسخه پشتیبان حرفه‌ای',
-      en: 'Gemini 2.5 Pro — Classic Pro fallback',
-    },
-  },
-];
+};
 
 export function SettingsDialog({
   open,
   onClose,
   lang,
+  provider,
   apiKey,
   model,
   theme,
   onSave,
 }: SettingsDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [draftProvider, setDraftProvider] = useState<AiProvider>(provider);
   const [draftKey, setDraftKey] = useState(apiKey);
   const [draftModel, setDraftModel] = useState<GeminiModel>(model);
   const [draftTheme, setDraftTheme] = useState<ThemePreference>(theme);
@@ -88,13 +188,14 @@ export function SettingsDialog({
 
   useEffect(() => {
     if (open) {
+      setDraftProvider(provider);
       setDraftKey(apiKey);
       setDraftModel(model);
       setDraftTheme(theme);
       setTestResult(null);
       setShowKey(false);
     }
-  }, [open, apiKey, model, theme]);
+  }, [open, provider, apiKey, model, theme]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -117,7 +218,6 @@ export function SettingsDialog({
     };
     dialog.addEventListener('close', handleClose);
 
-    // Light-dismiss fallback for browsers without native closedby="any" (e.g. Safari)
     let cleanupFallback: (() => void) | undefined;
     if (!('closedBy' in HTMLDialogElement.prototype)) {
       const outside = (e: PointerEvent) => {
@@ -145,17 +245,23 @@ export function SettingsDialog({
     };
   }, [onClose]);
 
+  const handleProviderChange = (nextProvider: AiProvider) => {
+    setDraftProvider(nextProvider);
+    setDraftModel(DEFAULT_MODELS[nextProvider]);
+    setLiveModels([]);
+    setTestResult(null);
+  };
+
   const handleRefreshModels = async () => {
-    if (!draftKey.trim()) return;
+    if (draftProvider !== 'gemini' || !draftKey.trim()) return;
     setLoadingModels(true);
     try {
       const models = await fetchAvailableGeminiModels(draftKey);
       if (models.length > 0) {
         setLiveModels(models);
-        // If current draftModel isn't in the live list, pick the newest flash model automatically
         if (!models.some((m) => m.id === draftModel)) {
           const preferred =
-            models.find((m) => m.id === DEFAULT_GEMINI_MODEL) ||
+            models.find((m) => m.id === DEFAULT_MODELS.gemini) ||
             models.find((m) => m.id.includes('flash') && !m.id.includes('lite')) ||
             models[0];
           if (preferred) setDraftModel(preferred.id);
@@ -172,23 +278,28 @@ export function SettingsDialog({
     setTestResult(null);
 
     let activeModel = draftModel;
-    // Also fetch the real live models for this key so the dropdown stays forever up-to-date
-    const models = await fetchAvailableGeminiModels(draftKey);
-    if (models.length > 0) {
-      setLiveModels(models);
-      if (!models.some((m) => m.id === activeModel)) {
-        const preferred =
-          models.find((m) => m.id === DEFAULT_GEMINI_MODEL) ||
-          models.find((m) => m.id.includes('flash') && !m.id.includes('lite')) ||
-          models[0];
-        if (preferred) {
-          activeModel = preferred.id;
-          setDraftModel(preferred.id);
+    if (draftProvider === 'gemini') {
+      const models = await fetchAvailableGeminiModels(draftKey);
+      if (models.length > 0) {
+        setLiveModels(models);
+        if (!models.some((m) => m.id === activeModel)) {
+          const preferred =
+            models.find((m) => m.id === DEFAULT_MODELS.gemini) ||
+            models.find((m) => m.id.includes('flash') && !m.id.includes('lite')) ||
+            models[0];
+          if (preferred) {
+            activeModel = preferred.id;
+            setDraftModel(preferred.id);
+          }
         }
       }
     }
 
-    const res = await testGeminiConnection(draftKey, activeModel);
+    const res = await testAiConnection({
+      provider: draftProvider,
+      apiKey: draftKey,
+      model: activeModel,
+    });
     setTestResult({ ...res, usedModel: activeModel });
     setTesting(false);
   };
@@ -196,6 +307,7 @@ export function SettingsDialog({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSave({
+      provider: draftProvider,
       apiKey: draftKey.trim(),
       model: draftModel,
       theme: draftTheme,
@@ -203,8 +315,10 @@ export function SettingsDialog({
     dialogRef.current?.close();
   };
 
-  const hasLiveModels = liveModels.length > 0;
-  const staticHasCurrent = STATIC_MODELS.some((m) => m.id === draftModel);
+  const pInfo = PROVIDER_INFO[draftProvider];
+  const staticList = PROVIDER_MODELS[draftProvider];
+  const hasLiveModels = draftProvider === 'gemini' && liveModels.length > 0;
+  const staticHasCurrent = staticList.some((m) => m.id === draftModel);
 
   return (
     <dialog
@@ -229,9 +343,33 @@ export function SettingsDialog({
       </div>
 
       <form onSubmit={handleSubmit} className="dialog-body">
+        {/* Provider Selector */}
+        <fieldset className="field-group">
+          <legend className="field-label">
+            {lang === 'fa'
+              ? 'سرویس هوش مصنوعی (Gemini یا مدل‌های متن‌باز رایگان)'
+              : 'AI Provider (Gemini or Free Open-Source Models)'}
+          </legend>
+          <div className="theme-options">
+            {(['gemini', 'groq', 'openrouter'] as const).map((p) => (
+              <label key={p} className={`theme-pill ${draftProvider === p ? 'is-active' : ''}`}>
+                <input
+                  type="radio"
+                  name="ai-provider"
+                  value={p}
+                  checked={draftProvider === p}
+                  onChange={() => handleProviderChange(p)}
+                />
+                <span>{PROVIDER_INFO[p].name[lang]}</span>
+              </label>
+            ))}
+          </div>
+          <p className="field-help">{pInfo.note[lang]}</p>
+        </fieldset>
+
         <div className="field-group">
           <label htmlFor="gemini-api-key" className="field-label">
-            {t.geminiKeyLabel}
+            {lang === 'fa' ? `کلید API برای ${pInfo.name.fa}` : `${pInfo.name.en} API Key`}
           </label>
           <div className="input-with-actions">
             <input
@@ -240,7 +378,7 @@ export function SettingsDialog({
               dir="ltr"
               autoComplete="off"
               spellCheck={false}
-              placeholder={t.geminiKeyPlaceholder}
+              placeholder={pInfo.keyPlaceholder}
               value={draftKey}
               onChange={(e) => {
                 setDraftKey(e.target.value);
@@ -283,7 +421,7 @@ export function SettingsDialog({
                 <span>
                   {testResult.ok
                     ? lang === 'fa'
-                      ? `عالی! کلید API معتبر است و مدل ${testResult.usedModel} با موفقیت متصل شد.`
+                      ? `عالی! اتصال با مدل ${testResult.usedModel} با موفقیت برقرار شد.`
                       : `Success! Connected to ${testResult.usedModel}.`
                     : `${lang === 'fa' ? 'خطا در اتصال: ' : 'Connection failed: '}${testResult.error}`}
                 </span>
@@ -296,42 +434,36 @@ export function SettingsDialog({
             {t.geminiKeyHelp}
           </p>
 
-          {/* Detailed Step-by-Step Guide to get a Free Gemini API Key */}
           <div className="info-box">
             <strong className="info-box-title">
               {lang === 'fa'
-                ? 'راهنمای قدم‌به‌گام دریافت کلید رایگان Gemini (در کمتر از ۱ دقیقه):'
-                : 'Step-by-Step Guide to Get a Free Gemini API Key (Under 1 Minute):'}
+                ? 'راهنمای سریع دریافت کلید رایگان (کمتر از ۱ دقیقه):'
+                : 'Quick Guide to Get a Free API Key (Under 1 Minute):'}
             </strong>
             <ol className="steps-list-numbered">
               <li>
                 {lang === 'fa'
-                  ? 'روی دکمه زیر کلیک کنید تا صفحه Google AI Studio باز شود و با حساب جیمیل (Gmail) خود وارد شوید.'
-                  : 'Click the button below to open Google AI Studio and sign in with your Google/Gmail account.'}
+                  ? 'روی دکمه زیر کلیک کنید و با حساب گوگل (Gmail) خود وارد شوید.'
+                  : 'Click the button below and sign in with your Google/GitHub account.'}
               </li>
               <li>
                 {lang === 'fa'
-                  ? 'روی دکمه آبی «Create API key» کلیک کنید (اگر پروژه‌ای نداشتید گزینه «Create API key in new project» را بزنید).'
-                  : 'Click "Create API key" (if prompted, choose "Create API key in new project").'}
+                  ? 'روی دکمه Create API Key کلیک کرده و کلید ساخته‌شده را کپی کنید.'
+                  : 'Click "Create API Key" and copy the generated key.'}
               </li>
               <li>
                 {lang === 'fa'
-                  ? 'کد ساخته‌شده (که با AIza شروع می‌شود) را کپی کرده، در کادر بالا بچسبانید و دکمه «تست اتصال» را بزنید.'
-                  : 'Copy the generated key (starts with AIza...), paste it in the field above, and click "Test Key".'}
-              </li>
-              <li>
-                {lang === 'fa'
-                  ? 'نیاز به کارت بانکی ندارد! سهمیه رایگان گوگل برای تقسیم ده‌ها کتاب در ماه کاملاً کافی است. (نکته: در صورت مشاهده محدودیت منطقه‌ای در ایران، با VPN یا DNS مناسب باز کنید.)'
-                  : 'No credit card required! Google’s free tier easily covers dozens of books per month.'}
+                  ? 'کلید را در کادر بالا بچسبانید و «تست اتصال» را بزنید. (نیاز به کارت بانکی ندارد!)'
+                  : 'Paste the key above and click "Test Key". (No credit card required!)'}
               </li>
             </ol>
             <a
-              href="https://aistudio.google.com/apikey"
+              href={pInfo.url}
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-teal btn-sm"
             >
-              <span>{t.openAiStudioBtn}</span>
+              <span>{pInfo.btnLabel[lang]}</span>
               <ExternalLink size={14} aria-hidden="true" />
             </a>
           </div>
@@ -340,22 +472,24 @@ export function SettingsDialog({
         <div className="field-group">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
             <label htmlFor="gemini-model" className="field-label">
-              {t.geminiModelLabel}
+              {lang === 'fa' ? 'انتخاب مدل هوش مصنوعی' : 'AI Model'}
               {hasLiveModels && (
                 <span className="field-help" style={{ marginInlineStart: 6 }}>
-                  ({liveModels.length} {lang === 'fa' ? 'مدل فعال از گوگل' : 'live models'})
+                  ({liveModels.length} {lang === 'fa' ? 'مدل فعال' : 'live models'})
                 </span>
               )}
             </label>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={!draftKey.trim() || loadingModels}
-              onClick={() => void handleRefreshModels()}
-            >
-              <RefreshCw size={13} className={loadingModels ? 'spin' : ''} aria-hidden="true" />
-              <span>{lang === 'fa' ? 'دریافت مدل‌های فعال گوگل' : 'Refresh Live Models'}</span>
-            </button>
+            {draftProvider === 'gemini' && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={!draftKey.trim() || loadingModels}
+                onClick={() => void handleRefreshModels()}
+              >
+                <RefreshCw size={13} className={loadingModels ? 'spin' : ''} aria-hidden="true" />
+                <span>{lang === 'fa' ? 'دریافت مدل‌های فعال گوگل' : 'Refresh Live Models'}</span>
+              </button>
+            )}
           </div>
           <select
             id="gemini-model"
@@ -376,7 +510,7 @@ export function SettingsDialog({
             ) : (
               <>
                 {!staticHasCurrent && <option value={draftModel}>{draftModel}</option>}
-                {STATIC_MODELS.map((opt) => (
+                {staticList.map((opt) => (
                   <option key={opt.id} value={opt.id}>
                     {opt.label[lang]}
                   </option>

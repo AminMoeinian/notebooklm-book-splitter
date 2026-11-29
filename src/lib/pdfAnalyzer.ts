@@ -187,7 +187,7 @@ async function renderPageAsJpegBase64(pdfDoc: PdfJsDocument, pageNumber: number)
 
 export async function extractContextForGemini(pdfDoc: PdfJsDocument): Promise<GeminiBookContext> {
   const totalPages = pdfDoc.numPages;
-  const frontLimit = Math.min(totalPages, 22);
+  const frontLimit = Math.min(totalPages, 18);
 
   const frontTexts: string[] = [];
   let totalFrontChars = 0;
@@ -196,16 +196,16 @@ export async function extractContextForGemini(pdfDoc: PdfJsDocument): Promise<Ge
     const text = await getPageText(pdfDoc, p);
     totalFrontChars += text.length;
     if (text.length > 0) {
-      frontTexts.push(`[PDF Page ${p}]\n${text.slice(0, 1400)}`);
+      frontTexts.push(`[PDF Page ${p}]\n${text.slice(0, 850)}`);
     }
   }
 
-  const isLikelyScanned = totalFrontChars < 250;
+  const isLikelyScanned = totalFrontChars < 220;
 
-  // For scanned books, render the first 12 pages as JPEG images so Gemini Vision can read the TOC
+  // For scanned books, render up to 10 front pages as compact JPEG images so Gemini Vision can read the TOC
   const tocImagesBase64: Array<{ pageNumber: number; base64: string }> = [];
   if (isLikelyScanned) {
-    const imgLimit = Math.min(totalPages, 12);
+    const imgLimit = Math.min(totalPages, 10);
     for (let p = 1; p <= imgLimit; p++) {
       const base64 = await renderPageAsJpegBase64(pdfDoc, p);
       if (base64) {
@@ -214,15 +214,15 @@ export async function extractContextForGemini(pdfDoc: PdfJsDocument): Promise<Ge
     }
   }
 
-  // Also sample the top snippet of pages across the rest of the book to help Gemini
-  // calibrate the offset between printed page numbers and actual PDF page numbers
+  // Sample ~35 evenly spaced pages across the book for fast, compact page-offset calibration
   const headingSamples: string[] = [];
   if (!isLikelyScanned && totalPages > frontLimit) {
-    const step = totalPages > 350 ? 4 : totalPages > 180 ? 2 : 1;
+    const remaining = totalPages - frontLimit;
+    const step = Math.max(1, Math.ceil(remaining / 35));
     for (let p = frontLimit + 1; p <= totalPages; p += step) {
       const text = await getPageText(pdfDoc, p);
       if (text.length > 0) {
-        headingSamples.push(`[PDF Page ${p}]: ${text.slice(0, 220)}`);
+        headingSamples.push(`[PDF Page ${p}]: ${text.slice(0, 150)}`);
       }
     }
   }
@@ -234,4 +234,64 @@ export async function extractContextForGemini(pdfDoc: PdfJsDocument): Promise<Ge
     pageHeadingsSample: headingSamples.join('\n'),
     tocImagesBase64,
   };
+}
+
+/**
+ * 100% Free, Zero-API-Key local heuristic chapter scanner.
+ * Scans page openings for Persian & English chapter/unit headings.
+ */
+export async function detectChaptersLocally(
+  pdfDoc: PdfJsDocument,
+  lang: Language
+): Promise<ChapterItem[]> {
+  const totalPages = pdfDoc.numPages;
+  const headingRegex =
+    /^(?:chapter|unit|lesson|module|part)\s+(?:\d+|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten)\b|^(?:فصل|بخش|درس|گفتار)\s+(?:[۰-۹\d]+|اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم|یازدهم|دوازدهم)/i;
+
+  const hits: Array<{ title: string; pageNumber: number }> = [];
+
+  for (let p = 1; p <= totalPages; p++) {
+    const text = await getPageText(pdfDoc, p);
+    if (!text) continue;
+    const head = text.slice(0, 140).trim();
+    if (headingRegex.test(head)) {
+      // Avoid duplicate running headers on consecutive pages
+      const cleanTitle = head.slice(0, 75).replace(/\s+/g, ' ').trim();
+      const prev = hits[hits.length - 1];
+      if (!prev || (p - prev.pageNumber >= 3 && prev.title.slice(0, 22) !== cleanTitle.slice(0, 22))) {
+        hits.push({ title: cleanTitle, pageNumber: p });
+      }
+    }
+  }
+
+  if (hits.length < 2) return [];
+
+  const chapters: ChapterItem[] = [];
+  if (hits[0].pageNumber > 1) {
+    chapters.push({
+      id: createChapterId(),
+      title: translations[lang].frontMatterTitle,
+      startPage: 1,
+      endPage: hits[0].pageNumber - 1,
+      source: 'heuristic',
+      selected: false,
+    });
+  }
+
+  for (let i = 0; i < hits.length; i++) {
+    const startPage = hits[i].pageNumber;
+    const endPage = i + 1 < hits.length ? hits[i + 1].pageNumber - 1 : totalPages;
+    if (endPage >= startPage) {
+      chapters.push({
+        id: createChapterId(),
+        title: hits[i].title,
+        startPage,
+        endPage,
+        source: 'heuristic',
+        selected: true,
+      });
+    }
+  }
+
+  return chapters;
 }

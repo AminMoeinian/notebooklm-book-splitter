@@ -20,10 +20,12 @@ import {
   UploadCloud,
 } from 'lucide-react';
 import type {
+  AiProvider,
   ChapterItem,
   ExportProgress,
   GeminiModel,
   Language,
+  NamingFormat,
   PdfMeta,
   ThemePreference,
 } from './types';
@@ -31,12 +33,13 @@ import { translations } from './i18n';
 import {
   createChapterId,
   createFixedPageChunks,
+  detectChaptersLocally,
   extractChaptersFromBookmarks,
   extractContextForGemini,
   loadPdfDocument,
   type PdfJsDocument,
 } from './lib/pdfAnalyzer';
-import { DEFAULT_GEMINI_MODEL, detectChaptersWithGemini, type GeminiSplitMode } from './lib/geminiService';
+import { DEFAULT_GEMINI_MODEL, detectChaptersWithAi, type GeminiSplitMode } from './lib/geminiService';
 import { downloadSingleChapter, exportChaptersAsZip } from './lib/pdfSplitter';
 import { generateSampleBookPdf } from './lib/samplePdf';
 import { ChapterTable } from './components/ChapterTable';
@@ -44,6 +47,7 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { PromptsDialog } from './components/PromptsDialog';
 
 const STORAGE_LANG = 'nlm_splitter_lang';
+const STORAGE_PROVIDER = 'nlm_splitter_ai_provider';
 const STORAGE_KEY = 'nlm_splitter_gemini_key';
 const STORAGE_MODEL = 'nlm_splitter_gemini_model';
 const STORAGE_SCHEME = 'color-scheme';
@@ -88,6 +92,16 @@ export function App() {
     }
   });
 
+  const [provider, setProvider] = useState<AiProvider>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_PROVIDER);
+      if (saved === 'groq' || saved === 'openrouter') return saved;
+    } catch {
+      // Ignore
+    }
+    return 'gemini';
+  });
+
   const [apiKey, setApiKey] = useState<string>(() => {
     try {
       return localStorage.getItem(STORAGE_KEY) || '';
@@ -117,6 +131,7 @@ export function App() {
   const [chapters, setChapters] = useState<ChapterItem[]>([]);
   const [pagesPerChunk, setPagesPerChunk] = useState(25);
   const [pageOffset, setPageOffset] = useState(0);
+  const [namingFormat, setNamingFormat] = useState<NamingFormat>('num-title');
   const [isDragging, setIsDragging] = useState(false);
   const [isLoadingPdf, setIsLoadingPdf] = useState(false);
   const [aiStatus, setAiStatus] = useState<string | null>(null);
@@ -155,12 +170,14 @@ export function App() {
   }, []);
 
   const handleSaveSettings = useCallback(
-    (next: { apiKey: string; model: GeminiModel; theme: ThemePreference }) => {
+    (next: { provider: AiProvider; apiKey: string; model: GeminiModel; theme: ThemePreference }) => {
+      setProvider(next.provider);
       setApiKey(next.apiKey);
       setModel(next.model);
       setTheme(next.theme);
       applyColorScheme(next.theme);
       try {
+        localStorage.setItem(STORAGE_PROVIDER, next.provider);
         localStorage.setItem(STORAGE_KEY, next.apiKey);
         localStorage.setItem(STORAGE_MODEL, next.model);
       } catch {
@@ -260,6 +277,31 @@ export function App() {
     setChapters(createFixedPageChunks(pdfMeta.pageCount, pagesPerChunk, lang));
   };
 
+  const handleLocalScan = async () => {
+    if (!pdfDocRef.current || !pdfMeta) return;
+    setErrorMsg(null);
+    setExportDone(false);
+    setAiStatus(
+      lang === 'fa'
+        ? 'در حال اسکن رایگان و محلی تیترهای فصل (بدون نیاز به API)...'
+        : 'Scanning pages locally for chapter headings (free, no API key)...'
+    );
+    try {
+      const detected = await detectChaptersLocally(pdfDocRef.current, lang);
+      if (detected.length > 0) {
+        setChapters(detected);
+      } else {
+        setErrorMsg(
+          lang === 'fa'
+            ? 'الگوی تیتر فصل استاندارد در متن پیدا نشد (ممکن است کتاب اسکن‌شده باشد). از هوش مصنوعی یا تقسیم صفحه‌ای استفاده کنید.'
+            : 'No standard chapter headings found in page text (the PDF may be scanned). Try AI detection or fixed page chunks.'
+        );
+      }
+    } finally {
+      setAiStatus(null);
+    }
+  };
+
   const handleAiDetect = async (mode: GeminiSplitMode) => {
     if (!pdfDocRef.current || !pdfMeta) return;
     if (!apiKey.trim()) {
@@ -276,7 +318,8 @@ export function App() {
       if (ctx.isLikelyScanned) {
         setAiStatus(t.aiAnalyzingScanned);
       }
-      const detected = await detectChaptersWithGemini({
+      const detected = await detectChaptersWithAi({
+        provider,
         apiKey,
         model,
         mode,
@@ -408,9 +451,16 @@ export function App() {
   };
 
   const handleDownloadSingle = async (chapter: ChapterItem, indexNumber: number) => {
-    if (!pdfBytesRef.current) return;
+    if (!pdfBytesRef.current || !pdfMeta) return;
     try {
-      await downloadSingleChapter(pdfBytesRef.current, chapter, indexNumber);
+      await downloadSingleChapter({
+        sourceBytes: pdfBytesRef.current,
+        chapter,
+        indexNumber,
+        originalFileName: pdfMeta.fileName,
+        namingFormat,
+        lang,
+      });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
@@ -426,6 +476,7 @@ export function App() {
         sourceBytes: pdfBytesRef.current,
         originalFileName: pdfMeta.fileName,
         chapters,
+        namingFormat,
         lang,
         onProgress: setExportProgress,
       });
@@ -620,6 +671,25 @@ export function App() {
                     <span className="method-card-desc">{t.modeBookmarksDesc}</span>
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  className="method-card"
+                  disabled={Boolean(aiStatus)}
+                  onClick={() => void handleLocalScan()}
+                >
+                  <span className="method-card-head">
+                    <FileText size={16} aria-hidden="true" />
+                    <span>
+                      {lang === 'fa' ? 'اسکن هوشمند محلی (رایگان)' : 'Free Local Chapter Scan'}
+                    </span>
+                  </span>
+                  <span className="method-card-desc">
+                    {lang === 'fa'
+                      ? 'تشخیص تیتر فصل‌های فارسی و انگلیسی داخل مرورگر بدون نیاز به کلید API'
+                      : 'Finds Chapter / Unit headings locally inside your browser — zero API key'}
+                  </span>
+                </button>
 
                 <button
                   type="button"
@@ -868,6 +938,35 @@ export function App() {
                   </div>
                 )}
 
+                <div className="naming-format-bar">
+                  <label htmlFor="naming-format-select" className="field-label">
+                    {lang === 'fa' ? 'فرمت نام فایل‌های خروجی:' : 'Output File Naming Format:'}
+                  </label>
+                  <select
+                    id="naming-format-select"
+                    value={namingFormat}
+                    onChange={(e) => setNamingFormat(e.target.value as NamingFormat)}
+                    className="text-input"
+                    style={{ maxInlineSize: '360px' }}
+                  >
+                    <option value="num-title">
+                      {lang === 'fa'
+                        ? '01 - عنوان فصل.pdf (پیشنهادی)'
+                        : '01 - Chapter Title.pdf (Recommended)'}
+                    </option>
+                    <option value="chapter-title">
+                      {lang === 'fa'
+                        ? 'فصل 01 - عنوان فصل.pdf'
+                        : 'Chapter 01 - Chapter Title.pdf'}
+                    </option>
+                    <option value="book-num-title">
+                      {lang === 'fa'
+                        ? 'نام کتاب - 01 - عنوان فصل.pdf'
+                        : 'Book Name - 01 - Chapter Title.pdf'}
+                    </option>
+                  </select>
+                </div>
+
                 <div className="export-actions-row">
                   <button
                     type="button"
@@ -958,6 +1057,7 @@ export function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         lang={lang}
+        provider={provider}
         apiKey={apiKey}
         model={model}
         theme={theme}
