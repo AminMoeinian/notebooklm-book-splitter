@@ -6,18 +6,41 @@ const STORAGE_QUEUE_KEY = 'notebook_assistant_pending_files';
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   (async () => {
     try {
-      if (message?.type === 'NA_QUEUE_FILES') {
-        const payload = {
-          bookTitle: String(message.bookTitle || 'Notebook Assistant'),
-          files: Array.isArray(message.files) ? message.files : [],
+      // Chunked transfer protocol (avoids Chrome's 64MB single-message IPC limit on large books)
+      if (message?.type === 'NA_QUEUE_START') {
+        await chrome.storage.local.set({
+          [STORAGE_QUEUE_KEY]: {
+            bookTitle: String(message.bookTitle || 'Notebook Assistant'),
+            files: [],
+            queuedAt: Date.now(),
+          },
+        });
+        sendResponse({ ok: true });
+        return;
+      }
+
+      if (message?.type === 'NA_QUEUE_ADD_FILE') {
+        const data = await chrome.storage.local.get(STORAGE_QUEUE_KEY);
+        const queue = data[STORAGE_QUEUE_KEY] || {
+          bookTitle: 'Notebook Assistant',
+          files: [],
           queuedAt: Date.now(),
         };
+        if (message.file) {
+          queue.files.push(message.file);
+        }
+        await chrome.storage.local.set({ [STORAGE_QUEUE_KEY]: queue });
+        sendResponse({ ok: true, count: queue.files.length });
+        return;
+      }
 
-        await chrome.storage.local.set({ [STORAGE_QUEUE_KEY]: payload });
-        await chrome.action.setBadgeText({ text: String(payload.files.length) });
+      if (message?.type === 'NA_QUEUE_FINISH') {
+        const data = await chrome.storage.local.get(STORAGE_QUEUE_KEY);
+        const queue = data[STORAGE_QUEUE_KEY];
+        const count = queue?.files?.length || 0;
+        await chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
         await chrome.action.setBadgeBackgroundColor({ color: '#00A99D' });
 
-        // Focus an existing NotebookLM tab or open a new one
         const tabs = await chrome.tabs.query({ url: 'https://notebooklm.google.com/*' });
         if (tabs.length > 0 && tabs[0].id !== undefined) {
           await chrome.tabs.update(tabs[0].id, { active: true });
@@ -27,13 +50,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           try {
             await chrome.tabs.sendMessage(tabs[0].id, { type: 'NA_REFRESH_PANEL' });
           } catch {
-            // Tab may still be loading; injector reads storage on load
+            // Tab may still be loading
           }
         } else {
           await chrome.tabs.create({ url: 'https://notebooklm.google.com/' });
         }
 
-        sendResponse({ ok: true, count: payload.files.length });
+        sendResponse({ ok: true, count });
         return;
       }
 

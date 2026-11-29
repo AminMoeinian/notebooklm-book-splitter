@@ -1053,6 +1053,21 @@ export function App() {
                   >
                     {t.changeFile}
                   </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => {
+                      pdfBytesRef.current = null;
+                      pdfDocRef.current = null;
+                      bookmarksRef.current = [];
+                      setPdfMeta(null);
+                      setChapters([]);
+                      setExportDone(false);
+                      setErrorMsg(null);
+                    }}
+                  >
+                    {lang === 'fa' ? 'بستن فایل' : 'Close File'}
+                  </button>
                 </div>
               </div>
 
@@ -1419,7 +1434,7 @@ export function App() {
                 <div className="naming-format-bar">
                   <div className="naming-group">
                     <label htmlFor="export-format-select" className="field-label">
-                      {lang === 'fa' ? 'فرمت خروجی:' : 'Export Format:'}
+                      {lang === 'fa' ? 'فرمت خروجی' : 'Export Format'}
                     </label>
                     <select
                       id="export-format-select"
@@ -1427,7 +1442,6 @@ export function App() {
                       disabled={pdfMeta.format !== 'pdf'}
                       onChange={(e) => setExportFormat(e.target.value as ExportFormat)}
                       className="text-input"
-                      style={{ maxInlineSize: '240px' }}
                     >
                       {pdfMeta.format === 'pdf' && (
                         <>
@@ -1452,14 +1466,13 @@ export function App() {
 
                   <div className="naming-group">
                     <label htmlFor="naming-format-select" className="field-label">
-                      {lang === 'fa' ? 'نام‌گذاری:' : 'Naming:'}
+                      {lang === 'fa' ? 'الگوی نام‌گذاری فایل‌ها' : 'File Naming'}
                     </label>
                     <select
                       id="naming-format-select"
                       value={namingFormat}
                       onChange={(e) => setNamingFormat(e.target.value as NamingFormat)}
                       className="text-input"
-                      style={{ maxInlineSize: '250px' }}
                     >
                       <option value="num-title">
                         {lang === 'fa' ? '01 - عنوان فصل' : '01 - Chapter Title'}
@@ -1474,35 +1487,39 @@ export function App() {
                   </div>
 
                   <div className="naming-group">
-                    <select
-                      aria-label={lang === 'fa' ? 'انتخاب فولدر ذخیره' : 'Select folder'}
-                      value={saveFolderId}
-                      onChange={(e) => setSaveFolderId(e.target.value)}
-                      className="text-input"
-                      style={{ maxInlineSize: '190px' }}
-                    >
-                      {folders.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${savedNotice ? 'btn-success' : 'btn-secondary'}`}
-                      onClick={handleSaveToLibrary}
-                    >
-                      {savedNotice ? <Check size={14} aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}
-                      <span>
-                        {savedNotice
-                          ? lang === 'fa'
-                            ? 'ذخیره شد!'
-                            : 'Saved!'
-                          : lang === 'fa'
-                            ? 'ذخیره در کتابخانه'
-                            : 'Save to Library'}
-                      </span>
-                    </button>
+                    <label htmlFor="save-folder-select" className="field-label">
+                      {lang === 'fa' ? 'ذخیره در کتابخانه من' : 'Save to My Library'}
+                    </label>
+                    <div className="naming-group-row">
+                      <select
+                        id="save-folder-select"
+                        value={saveFolderId}
+                        onChange={(e) => setSaveFolderId(e.target.value)}
+                        className="text-input"
+                      >
+                        {folders.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${savedNotice ? 'btn-success' : 'btn-secondary'}`}
+                        onClick={handleSaveToLibrary}
+                      >
+                        {savedNotice ? <Check size={14} aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}
+                        <span>
+                          {savedNotice
+                            ? lang === 'fa'
+                              ? 'ذخیره شد!'
+                              : 'Saved!'
+                            : lang === 'fa'
+                              ? 'ذخیره'
+                              : 'Save'}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 </div>
 
