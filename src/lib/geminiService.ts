@@ -48,22 +48,39 @@ interface RawChapter {
   endPage: number;
 }
 
+export class AiCancelledError extends Error {
+  constructor() {
+    super('Cancelled by user');
+    this.name = 'AiCancelledError';
+  }
+}
+
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
-  timeoutMs = 24000
+  timeoutMs = 24000,
+  externalSignal?: AbortSignal
 ): Promise<Response> {
+  if (externalSignal?.aborted) {
+    throw new AiCancelledError();
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
   try {
     return await fetch(url, { ...init, signal: controller.signal });
   } catch (err) {
+    if (externalSignal?.aborted) {
+      throw new AiCancelledError();
+    }
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new Error(`Timed out after ${Math.round(timeoutMs / 1000)}s`);
     }
     throw err;
   } finally {
     clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
   }
 }
 
@@ -411,6 +428,7 @@ async function runSingleProvider(params: {
   mode: GeminiSplitMode;
   context: GeminiBookContext;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<{
   chapters: ChapterItem[];
   actualModel: string;
@@ -418,7 +436,7 @@ async function runSingleProvider(params: {
   outputTokens: number;
   totalTokens: number;
 }> {
-  const { provider, cred, mode, context, timeoutMs } = params;
+  const { provider, cred, mode, context, timeoutMs, signal } = params;
   const trimmedKey = cred.apiKey.trim();
   const systemInstruction = buildSystemPrompt(context.totalPages, mode);
 
@@ -477,7 +495,8 @@ async function runSingleProvider(params: {
             generationConfig,
           }),
         },
-        timeoutMs ?? 60000
+        timeoutMs ?? 60000,
+        signal
       );
     };
 
@@ -551,7 +570,8 @@ async function runSingleProvider(params: {
           ],
         }),
       },
-      timeoutMs ?? 25000
+      timeoutMs ?? 25000,
+      signal
     );
 
   let usedModel = cred.model;
@@ -607,9 +627,10 @@ export async function detectChaptersWithAutoFallback(params: {
   healthMap: Partial<Record<AiProvider, ProviderHealth>>;
   mode: GeminiSplitMode;
   context: GeminiBookContext;
+  signal?: AbortSignal;
   onAttempt?: (provider: AiProvider, model: string, attemptIndex: number, totalCandidates: number) => void;
 }): Promise<AiDetectionResult> {
-  const { primaryProvider, configs, healthMap, mode, context, onAttempt } = params;
+  const { primaryProvider, configs, healthMap, mode, context, signal, onAttempt } = params;
 
   const configured = ALL_PROVIDERS.filter((p) => {
     const c = configs[p];
@@ -646,6 +667,9 @@ export async function detectChaptersWithAutoFallback(params: {
   const overallStart = performance.now();
 
   for (let i = 0; i < ordered.length; i++) {
+    if (signal?.aborted) {
+      throw new AiCancelledError();
+    }
     const p = ordered[i];
     const cred = configs[p];
     onAttempt?.(p, cred.model, i + 1, ordered.length);
@@ -657,6 +681,7 @@ export async function detectChaptersWithAutoFallback(params: {
         mode,
         context,
         timeoutMs: ordered.length === 1 ? 60000 : 30000,
+        signal,
       });
 
       return {
@@ -674,6 +699,9 @@ export async function detectChaptersWithAutoFallback(params: {
         },
       };
     } catch (err) {
+      if (err instanceof AiCancelledError || signal?.aborted) {
+        throw new AiCancelledError();
+      }
       const msg = err instanceof Error ? err.message : String(err);
       fallbackTrail.push(`${p}: ${msg}`);
       errors.push(`${p.toUpperCase()} (${cred.model}): ${msg}`);

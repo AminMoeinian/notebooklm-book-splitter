@@ -2367,3 +2367,75 @@ dialog.app-dialog-xl {
   line-height: 1.5;
   color: var(--text-muted);
 }
+
+/* AI Cancel Controls & Cached Result Comparison Bar */
+.processing-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.cache-compare-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  padding: 0.6rem 0.8rem;
+  margin-block-end: 0.9rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.cache-compare-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.cache-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.cache-pill:hover {
+  border-color: var(--wj-teal);
+  color: var(--teal);
+}
+
+.cache-pill.is-active {
+  background: var(--wj-navy);
+  border-color: var(--wj-navy);
+  color: #ffffff;
+}
+
+.cache-pill-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 20px;
+  padding: 0.05rem 0.38rem;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--wj-teal) 18%, transparent);
+  color: var(--teal);
+}
+
+.cache-pill.is-active .cache-pill-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}

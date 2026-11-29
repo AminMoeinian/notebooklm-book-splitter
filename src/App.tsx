@@ -17,6 +17,7 @@ import {
   PlayCircle,
   Plus,
   Quote,
+  RotateCcw,
   Save,
   Scissors,
   Send,
@@ -25,6 +26,7 @@ import {
   ShieldCheck,
   Sparkles,
   UploadCloud,
+  X,
 } from 'lucide-react';
 import type {
   AiProvider,
@@ -58,6 +60,7 @@ import {
 import { parseDocxFile, parseEpubFile, parsePptxFile } from './lib/documentParsers';
 import {
   ALL_PROVIDERS,
+  AiCancelledError,
   DEFAULT_PROVIDER_CONFIGS,
   detectChaptersWithAutoFallback,
   type GeminiSplitMode,
@@ -89,6 +92,17 @@ type ActiveSplitMethod =
   | 'saved'
   | 'auto-doc'
   | null;
+
+interface CachedSplitResult {
+  key: string;
+  method: Exclude<ActiveSplitMethod, null>;
+  label: string;
+  chapters: ChapterItem[];
+  provider?: AiProvider;
+  model?: string;
+  usage?: AiUsageReport;
+  savedAt: number;
+}
 import {
   deleteCloudBook,
   deleteCloudFolder,
@@ -232,6 +246,9 @@ export function App() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [activeSplitMethod, setActiveSplitMethod] = useState<ActiveSplitMethod>(null);
+  const [splitCache, setSplitCache] = useState<Record<string, CachedSplitResult>>({});
+  const [activeCacheKey, setActiveCacheKey] = useState<string | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfileRecord | null>(null);
   const [extensionConnected, setExtensionConnected] = useState(false);
 
@@ -538,8 +555,13 @@ export function App() {
 
   const handleFile = useCallback(
     async (file: File, presetChapters?: ChapterItem[]) => {
+      aiAbortRef.current?.abort();
+      aiAbortRef.current = null;
+      setAiStatus(null);
       setErrorMsg(null);
       setExportDone(false);
+      setSplitCache({});
+      setActiveCacheKey(null);
       setIsLoadingPdf(true);
 
       const lower = file.name.toLowerCase();
@@ -576,6 +598,16 @@ export function App() {
           });
           setChapters(parsed.chapters);
           setActiveSplitMethod('auto-doc');
+          setSplitCache({
+            'auto-doc': {
+              key: 'auto-doc',
+              method: 'auto-doc',
+              label: lang === 'fa' ? 'ساختار داخلی فایل' : 'Document Structure',
+              chapters: parsed.chapters.map((c) => ({ ...c })),
+              savedAt: Date.now(),
+            },
+          });
+          setActiveCacheKey('auto-doc');
           return;
         }
 
@@ -604,15 +636,38 @@ export function App() {
         if (hasBookmarks) {
           setChapters(bookmarkChapters);
           setActiveSplitMethod('bookmarks');
+          setSplitCache({
+            bookmarks: {
+              key: 'bookmarks',
+              method: 'bookmarks',
+              label: lang === 'fa' ? 'فهرست داخلی PDF' : 'PDF Bookmarks',
+              chapters: bookmarkChapters.map((c) => ({ ...c })),
+              savedAt: Date.now(),
+            },
+          });
+          setActiveCacheKey('bookmarks');
         } else {
-          setChapters(createFixedPageChunks(doc.numPages, pagesPerChunk, lang));
+          const fixed = createFixedPageChunks(doc.numPages, pagesPerChunk, lang);
+          setChapters(fixed);
           setActiveSplitMethod('fixed');
+          setSplitCache({
+            fixed: {
+              key: 'fixed',
+              method: 'fixed',
+              label: lang === 'fa' ? `صفحه‌ای (${pagesPerChunk})` : `Fixed (${pagesPerChunk}p)`,
+              chapters: fixed.map((c) => ({ ...c })),
+              savedAt: Date.now(),
+            },
+          });
+          setActiveCacheKey('fixed');
         }
       } catch {
         setErrorMsg(t.invalidPdfError);
         setPdfMeta(null);
         setChapters([]);
         setActiveSplitMethod(null);
+        setSplitCache({});
+        setActiveCacheKey(null);
       } finally {
         setIsLoadingPdf(false);
       }
@@ -656,23 +711,69 @@ export function App() {
     }
   };
 
+  const handleApplyCachedResult = (entry: CachedSplitResult) => {
+    setErrorMsg(null);
+    setExportDone(false);
+    setChapters(entry.chapters.map((c) => ({ ...c, id: createChapterId() })));
+    setActiveSplitMethod(entry.method);
+    setActiveCacheKey(entry.key);
+    if (entry.usage) {
+      setLastUsageReport(entry.usage);
+    }
+  };
+
+  const handleCancelAi = () => {
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setAiStatus(null);
+  };
+
   const handleUseBookmarks = () => {
     if (bookmarksRef.current.length > 0) {
       setErrorMsg(null);
-      setChapters(bookmarksRef.current.map((c) => ({ ...c, id: createChapterId() })));
+      const next = bookmarksRef.current.map((c) => ({ ...c, id: createChapterId() }));
+      setChapters(next);
       setActiveSplitMethod('bookmarks');
+      setSplitCache((prev) => ({
+        ...prev,
+        bookmarks: {
+          key: 'bookmarks',
+          method: 'bookmarks',
+          label: lang === 'fa' ? 'فهرست داخلی PDF' : 'PDF Bookmarks',
+          chapters: next.map((c) => ({ ...c })),
+          savedAt: Date.now(),
+        },
+      }));
+      setActiveCacheKey('bookmarks');
     }
   };
 
   const handleFixedChunks = () => {
     if (!pdfMeta) return;
     setErrorMsg(null);
-    setChapters(createFixedPageChunks(pdfMeta.pageCount, pagesPerChunk, lang));
+    const next = createFixedPageChunks(pdfMeta.pageCount, pagesPerChunk, lang);
+    const key = `fixed:${pagesPerChunk}`;
+    setChapters(next);
     setActiveSplitMethod('fixed');
+    setSplitCache((prev) => ({
+      ...prev,
+      [key]: {
+        key,
+        method: 'fixed',
+        label: lang === 'fa' ? `صفحه‌ای (${pagesPerChunk})` : `Fixed (${pagesPerChunk}p)`,
+        chapters: next.map((c) => ({ ...c })),
+        savedAt: Date.now(),
+      },
+    }));
+    setActiveCacheKey(key);
   };
 
-  const handleLocalScan = async () => {
+  const handleLocalScan = async (forceRefresh = false) => {
     if (!pdfDocRef.current || !pdfMeta) return;
+    if (!forceRefresh && splitCache['local-scan']) {
+      handleApplyCachedResult(splitCache['local-scan']);
+      return;
+    }
     setErrorMsg(null);
     setExportDone(false);
     setAiStatus(
@@ -685,6 +786,17 @@ export function App() {
       if (detected.length > 0) {
         setChapters(detected);
         setActiveSplitMethod('local-scan');
+        setSplitCache((prev) => ({
+          ...prev,
+          'local-scan': {
+            key: 'local-scan',
+            method: 'local-scan',
+            label: lang === 'fa' ? 'اسکن محلی (رایگان)' : 'Local Scan',
+            chapters: detected.map((c) => ({ ...c })),
+            savedAt: Date.now(),
+          },
+        }));
+        setActiveCacheKey('local-scan');
       } else {
         setErrorMsg(
           lang === 'fa'
@@ -713,12 +825,23 @@ export function App() {
     }
   };
 
-  const handleAiDetect = async (mode: GeminiSplitMode) => {
+  const handleAiDetect = async (mode: GeminiSplitMode, forceRefresh = false) => {
     if (!pdfDocRef.current || !pdfMeta) return;
     if (configuredProvidersCount === 0) {
       setSettingsOpen(true);
       return;
     }
+
+    const requestedModel = providerConfigs[primaryProvider].model;
+    const requestedKey = `${mode}:${primaryProvider}:${requestedModel}`;
+    if (!forceRefresh && splitCache[requestedKey]) {
+      handleApplyCachedResult(splitCache[requestedKey]);
+      return;
+    }
+
+    aiAbortRef.current?.abort();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
 
     setErrorMsg(null);
     setExportDone(false);
@@ -731,6 +854,9 @@ export function App() {
 
     try {
       const ctx = await extractContextForGemini(pdfDocRef.current);
+      if (controller.signal.aborted) {
+        throw new AiCancelledError();
+      }
       setProcessingStage(2);
 
       const textKb = Math.max(
@@ -747,6 +873,7 @@ export function App() {
         healthMap,
         mode,
         context: ctx,
+        signal: controller.signal,
         onAttempt: (attemptProvider, attemptModel, idx, total) => {
           const payloadTag =
             ctx.isLikelyScanned && attemptProvider === 'gemini'
@@ -766,6 +893,30 @@ export function App() {
       setChapters(result.chapters);
       setActiveSplitMethod(mode);
       setLastUsageReport(result.usage);
+
+      const actualKey = `${mode}:${result.usage.provider}:${result.usage.model}`;
+      const shortModel = result.usage.model.split('/').pop() || result.usage.model;
+      const modeShort =
+        mode === 'ai-chapters'
+          ? lang === 'fa'
+            ? 'AI فصل'
+            : 'AI Chapters'
+          : lang === 'fa'
+            ? 'AI موضوعی'
+            : 'AI Topics';
+      const entry: CachedSplitResult = {
+        key: actualKey,
+        method: mode,
+        label: `${modeShort} • ${result.usage.provider.toUpperCase()} (${shortModel})`,
+        chapters: result.chapters.map((c) => ({ ...c })),
+        provider: result.usage.provider,
+        model: result.usage.model,
+        usage: result.usage,
+        savedAt: Date.now(),
+      };
+      setSplitCache((prev) => ({ ...prev, [actualKey]: entry }));
+      setActiveCacheKey(actualKey);
+
       setCumulativeUsage((prev) => {
         const next: CumulativeUsageStats = {
           totalRequests: prev.totalRequests + 1,
@@ -781,9 +932,15 @@ export function App() {
       });
       setUsageOpen(true);
     } catch (err) {
+      if (err instanceof AiCancelledError || controller.signal.aborted) {
+        return;
+      }
       const msg = err instanceof Error ? err.message : String(err);
       setErrorMsg(`${t.aiErrorPrefix}${msg}`);
     } finally {
+      if (aiAbortRef.current === controller) {
+        aiAbortRef.current = null;
+      }
       setAiStatus(null);
     }
   };
@@ -1242,12 +1399,17 @@ export function App() {
                     type="button"
                     className="btn btn-ghost btn-sm"
                     onClick={() => {
+                      aiAbortRef.current?.abort();
+                      aiAbortRef.current = null;
+                      setAiStatus(null);
                       pdfBytesRef.current = null;
                       pdfDocRef.current = null;
                       bookmarksRef.current = [];
                       setPdfMeta(null);
                       setChapters([]);
                       setActiveSplitMethod(null);
+                      setSplitCache({});
+                      setActiveCacheKey(null);
                       setExportDone(false);
                       setErrorMsg(null);
                     }}
@@ -1483,9 +1645,19 @@ export function App() {
                       <Loader2 size={18} className="spin" aria-hidden="true" />
                       <strong>{aiStatus}</strong>
                     </div>
-                    <span className="timer-badge" dir="ltr">
-                      {elapsedSeconds.toFixed(1)}s
-                    </span>
+                    <div className="processing-controls">
+                      <span className="timer-badge" dir="ltr">
+                        {elapsedSeconds.toFixed(1)}s
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-danger-outline btn-sm"
+                        onClick={handleCancelAi}
+                      >
+                        <X size={14} aria-hidden="true" />
+                        <span>{lang === 'fa' ? 'توقف / لغو' : 'Cancel'}</span>
+                      </button>
+                    </div>
                   </div>
                   <div className="progress-track">
                     <div
@@ -1506,6 +1678,47 @@ export function App() {
 
             {/* Chapters Editor Card */}
             <section className="card">
+              {Object.keys(splitCache).length >= 2 && (
+                <div className="cache-compare-bar">
+                  <div className="cache-compare-pills">
+                    <span className="field-label" style={{ fontSize: '0.8rem' }}>
+                      {lang === 'fa' ? 'مقایسه سریع نتایج ذخیره‌شده:' : 'Compare Cached Results:'}
+                    </span>
+                    {Object.values(splitCache).map((entry) => {
+                      const isCurrent = activeCacheKey === entry.key;
+                      return (
+                        <button
+                          key={entry.key}
+                          type="button"
+                          className={`cache-pill ${isCurrent ? 'is-active' : ''}`}
+                          onClick={() => handleApplyCachedResult(entry)}
+                        >
+                          {isCurrent && <Check size={12} aria-hidden="true" />}
+                          <span>{entry.label}</span>
+                          <span className="cache-pill-count">{entry.chapters.length}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {(activeSplitMethod === 'ai-chapters' || activeSplitMethod === 'ai-topics') && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      disabled={Boolean(aiStatus)}
+                      title={
+                        lang === 'fa'
+                          ? 'اجرای مجدد با هوش مصنوعی (بدون استفاده از کش)'
+                          : 'Re-run fresh AI detection (bypass cache)'
+                      }
+                      onClick={() => void handleAiDetect(activeSplitMethod, true)}
+                    >
+                      <RotateCcw size={13} aria-hidden="true" />
+                      <span>{lang === 'fa' ? 'اجرای مجدد' : 'Re-run'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="chapters-header">
                 <div>
                   <div className="chapters-title-row">
